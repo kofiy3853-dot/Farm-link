@@ -145,7 +145,7 @@ export default function AdminLogisticsPage() {
                             ))}
                             {activeDeliveries.length === 0 && (
                                 <tr>
-                                    <td colSpan={5} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                    <td colSpan={6} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                                         No active deliveries found in the network.
                                     </td>
                                 </tr>

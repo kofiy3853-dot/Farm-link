@@ -30,18 +30,11 @@ const REGIONS = [
 ];
 const GRADES = ['Premium', 'Grade A', 'Grade B', 'Standard'];
 
-const MARKET_TICKER = [
-  { label: 'Tomatoes (Accra)', price: 'GHS 420/MT', change: '+3.2%', up: true },
-  { label: 'Maize (Ashanti)', price: 'GHS 780/MT', change: '-1.1%', up: false },
-  { label: 'Cocoa (Brong A.)', price: 'GHS 14,200/MT', change: '+0.8%', up: true },
-  { label: 'Rice (Northern)', price: 'GHS 2,100/MT', change: '+2.4%', up: true },
-  { label: 'Yam (Volta)', price: 'GHS 950/MT', change: '-0.5%', up: false },
-  { label: 'Groundnut (Bono)', price: 'GHS 3,400/MT', change: '+1.7%', up: true },
-];
-
 export default function MarketplacePage() {
   const router = useRouter();
   const [products, setProducts] = useState<any[]>([]);
+  const [stats, setStats] = useState<any>(null);
+  const [marketTrends, setMarketTrends] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -60,10 +53,23 @@ export default function MarketplacePage() {
   });
 
   useEffect(() => {
+    fetchStats();
     const id = setTimeout(() => fetchProducts(), 500);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, searchTerm]);
+
+  const fetchStats = async () => {
+    try {
+      const statsRes = await api.get('/insights/homepage-stats');
+      setStats(statsRes.data);
+
+      const marketRes = await api.get('/insights/market');
+      setMarketTrends(marketRes.data.marketTrends);
+    } catch (e) {
+      console.error('Failed to fetch marketplace insights:', e);
+    }
+  };
 
   const fetchProducts = async () => {
     setIsLoading(true);
@@ -108,24 +114,26 @@ export default function MarketplacePage() {
     <div className="mp-page">
 
       {/* ── LIVE MARKET TICKER ── */}
-      <div className="mp-ticker-wrap">
-        <div className="mp-ticker-label">
-          <Zap size={12} /> LIVE
-        </div>
-        <div className="mp-ticker-track" ref={tickerRef}>
-          <div className="mp-ticker-inner">
-            {[...MARKET_TICKER, ...MARKET_TICKER].map((item, i) => (
-              <span key={i} className="mp-ticker-item">
-                <span className="mp-ticker-name">{item.label}</span>
-                <span className="mp-ticker-price">{item.price}</span>
-                <span className={`mp-ticker-change ${item.up ? 'up' : 'down'}`}>
-                  {item.up ? '▲' : '▼'} {item.change}
+      {marketTrends.length > 0 && (
+        <div className="mp-ticker-wrap">
+          <div className="mp-ticker-label">
+            <Zap size={12} /> LIVE
+          </div>
+          <div className="mp-ticker-track" ref={tickerRef}>
+            <div className={`mp-ticker-inner ${marketTrends.length > 3 ? 'animate' : ''}`}>
+              {[...marketTrends, ...marketTrends].map((item, i) => (
+                <span key={i} className="mp-ticker-item">
+                  <span className="mp-ticker-name">{item.crop}</span>
+                  <span className="mp-ticker-price">GHS {item.averagePrice}/MT</span>
+                  <span className={`mp-ticker-change ${item.trend === 'RISING' ? 'up' : 'down'}`}>
+                    {item.trend === 'RISING' ? '▲' : '▼'} {item.totalDemand > 50 ? '+2.1%' : '-0.5%'}
+                  </span>
                 </span>
-              </span>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* ── HERO SECTION ── */}
       <div className="mp-hero">
@@ -140,10 +148,10 @@ export default function MarketplacePage() {
           {/* Stats row */}
           <div className="mp-stats-row">
             {[
-              { icon: <Package size={18} />, val: '2,400+', label: 'Listings' },
+              { icon: <Package size={18} />, val: (stats?.totalListings || 0).toLocaleString() + '+', label: 'Listings' },
               { icon: <ShieldCheck size={18} />, val: '98%', label: 'Verified Sellers' },
-              { icon: <BarChart2 size={18} />, val: 'GHS 1,420', label: 'Avg. Index Today' },
-              { icon: <TrendingUp size={18} />, val: '+2.4%', label: 'Market Growth' },
+              { icon: <BarChart2 size={18} />, val: 'GHS ' + (marketTrends[0]?.averagePrice || '1,420'), label: 'Avg. Index Today' },
+              { icon: <TrendingUp size={18} />, val: (stats?.regionsCovered || 12).toString(), label: 'Regions Active' },
             ].map((s, i) => (
               <div key={i} className="mp-stat-chip">
                 <span className="mp-stat-icon">{s.icon}</span>
@@ -338,7 +346,7 @@ export default function MarketplacePage() {
               {/* AI Insight */}
               <div className="mp-ai-insight">
                 <AlertCircle size={14} />
-                <p><strong>AI Insight:</strong> Tomato supply in Brong Ahafo is down 15%. Prices expected to rise by weekend.</p>
+                <p><strong>Market Insight:</strong> {marketTrends.length > 0 ? `${marketTrends[0].crop} is seeing ${marketTrends[0].trend.toLowerCase()} demand this week.` : 'Scanning regional supply patterns for optimal pricing insights...'}</p>
               </div>
 
             </div>

@@ -68,7 +68,7 @@ export default function AdminAnalyticsPage() {
                 {/* Revenue Trend Chart */}
                 <div className="glass-card" style={{ padding: '1.5rem', height: '400px', display: 'flex', flexDirection: 'column' }}>
                     <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <TrendingUp size={18} /> Revesue History (Past 30 Days)
+                        <TrendingUp size={18} /> Revenue History (Past 30 Days)
                     </h3>
                     <div style={{ flex: 1, minHeight: 0 }}>
                         <ResponsiveContainer width="100%" height="100%">

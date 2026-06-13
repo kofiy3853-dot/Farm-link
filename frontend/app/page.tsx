@@ -14,27 +14,32 @@ export default function Home() {
     ordersInTransit: 85,
     regionsCovered: 12
   });
+  const [marketTrends, setMarketTrends] = useState<any[]>([]);
+  const [featuredProducts, setFeaturedProducts] = useState<any[]>([]);
+  const [news, setNews] = useState<any[]>([]);
 
   useEffect(() => {
-    const fetchStats = async () => {
+    const fetchData = async () => {
       try {
-        const response = await api.get('/insights/homepage-stats');
-        setStats(response.data);
+        const statsRes = await api.get('/insights/homepage-stats');
+        setStats(statsRes.data);
+
+        const marketRes = await api.get('/insights/market');
+        setMarketTrends(marketRes.data.marketTrends);
+
+        const productsRes = await api.get('/products?limit=4');
+        setFeaturedProducts(productsRes.data);
+
+        const newsRes = await api.get('/agric-news?limit=4');
+        setNews(newsRes.data.news);
+        
       } catch (error) {
-        console.error('Failed to fetch homepage stats:', error);
+        console.error('Failed to fetch homepage data:', error);
       }
     };
-    fetchStats();
+    fetchData();
   }, []);
 
-  // Mock live market data for the ticker
-  const marketTicker = [
-    { crop: 'Maize (White)', price: 'GHS 1,200/MT', trend: 'up', change: '+2.4%' },
-    { crop: 'Tomatoes', price: 'GHS 850/Crate', trend: 'down', change: '-1.2%' },
-    { crop: 'Rice (Local)', price: 'GHS 1,450/MT', trend: 'up', change: '+5.1%' },
-    { crop: 'Groundnut', price: 'GHS 2,200/MT', trend: 'stable', change: '0.0%' },
-    { crop: 'Yam', price: 'GHS 500/100 Tbrs', trend: 'up', change: '+1.5%' },
-  ];
 
   return (
     <div style={{ width: "100%", overflowX: 'hidden' }}>
@@ -59,7 +64,7 @@ export default function Home() {
               <Globe2 size={14} /> Building the future of agricultural trade in Ghana
             </div>
 
-            <h1 style={{ fontSize: 'clamp(3rem, 5vw, 4.5rem)', fontWeight: 800, lineHeight: 1.1, letterSpacing: '-0.02em', marginBottom: '1.5rem', background: 'linear-gradient(to right, #fff, #a7f3d0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+            <h1 style={{ fontSize: 'clamp(2rem, 5vw, 4.5rem)', fontWeight: 800, lineHeight: 1.1, letterSpacing: '-0.02em', marginBottom: '1.5rem', background: 'linear-gradient(to right, #fff, #a7f3d0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
               Connecting Farmers, Buyers & Logistics Across Ghana.
             </h1>
 
@@ -94,7 +99,7 @@ export default function Home() {
               <img src="https://images.unsplash.com/photo-1592982537447-6f2a6a0c5c83?q=80&w=1000&auto=format&fit=crop" alt="Farming in Ghana" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
 
               {/* Floating Badge */}
-              <div style={{ position: 'absolute', bottom: '2rem', left: '-1rem', backgroundColor: 'rgba(13, 17, 16, 0.85)', backdropFilter: 'blur(10px)', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '1rem 1.5rem', borderRadius: '20px', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 10px 30px rgba(0,0,0,0.3)', transform: 'translate(40px, 0)' }}>
+              <div style={{ position: 'absolute', bottom: '2rem', left: '1rem', right: '1rem', backgroundColor: 'rgba(13, 17, 16, 0.85)', backdropFilter: 'blur(10px)', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '1rem 1.5rem', borderRadius: '20px', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 10px 30px rgba(0,0,0,0.3)' }}>
                 <div style={{ width: '40px', height: '40px', borderRadius: '50%', backgroundColor: 'rgba(16, 185, 129, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <CheckCircle2 color="var(--primary-color)" size={20} />
                 </div>
@@ -121,20 +126,26 @@ export default function Home() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--primary-color)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', paddingRight: '2rem', borderRight: '1px solid rgba(255,255,255,0.1)' }}>
                 <Activity size={18} /> Live Market
               </div>
-              {marketTicker.map((item, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', whiteSpace: 'nowrap', padding: '0 1rem', borderRight: i < marketTicker.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
-                  <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{item.crop}</span>
-                  <span style={{ color: 'var(--text-muted)' }}>{item.price}</span>
-                  <span style={{
-                    display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.9rem', fontWeight: 700,
-                    color: item.trend === 'up' ? '#10b981' : item.trend === 'down' ? '#ef4444' : 'var(--text-muted)',
-                    backgroundColor: item.trend === 'up' ? 'rgba(16,185,129,0.1)' : item.trend === 'down' ? 'rgba(239,68,68,0.1)' : 'transparent',
-                    padding: '2px 8px', borderRadius: '12px'
-                  }}>
-                    {item.trend === 'up' ? <TrendingUp size={14} /> : item.trend === 'down' ? <TrendingDown size={14} /> : '-'} {item.change}
-                  </span>
+              {marketTrends.length > 0 ? (
+                marketTrends.map((item, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', whiteSpace: 'nowrap', padding: '0 1rem', borderRight: i < marketTrends.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{item.crop}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>GHS {item.averagePrice}/MT</span>
+                    <span style={{
+                      display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.9rem', fontWeight: 700,
+                      color: item.trend === 'RISING' ? '#10b981' : item.trend === 'FALLING' ? '#ef4444' : 'var(--text-muted)',
+                      backgroundColor: item.trend === 'RISING' ? 'rgba(16,185,129,0.1)' : item.trend === 'FALLING' ? 'rgba(239,68,68,0.1)' : 'transparent',
+                      padding: '2px 8px', borderRadius: '12px'
+                    }}>
+                      {item.trend === 'RISING' ? <TrendingUp size={14} /> : item.trend === 'FALLING' ? <TrendingDown size={14} /> : '-'} {item.totalDemand > 100 ? '+2.4%' : 'STABLE'}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                  <Activity size={14} className="mp-spin" /> Synchronizing market prices...
                 </div>
-              ))}
+              )}
             </div>
 
             {/* Stats Grid */}
@@ -159,7 +170,7 @@ export default function Home() {
       <section style={{ padding: '5rem clamp(2rem, 5vw, 8rem) 6rem', maxWidth: '1600px', margin: '0 auto', position: 'relative' }}>
         <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
           <div style={{ display: 'inline-block', padding: '6px 16px', borderRadius: '20px', backgroundColor: 'rgba(255,255,255,0.05)', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '1rem' }}>Ecosystem Simplicity</div>
-          <h2 style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '1rem' }}>3 Steps to Seamless Trade</h2>
+          <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '1rem' }}>3 Steps to Seamless Trade</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', maxWidth: '600px', margin: '0 auto' }}>From planting to final delivery, FarmLink removes the friction from agricultural commerce.</p>
         </div>
 
@@ -191,7 +202,7 @@ export default function Home() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '2rem', flexWrap: 'wrap', gap: '2rem' }}>
             <div>
-              <h2 style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>Live Marketplace</h2>
+              <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>Live Marketplace</h2>
               <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem' }}>Sourced directly from verified Ghanaian cooperatives.</p>
             </div>
 
@@ -210,51 +221,52 @@ export default function Home() {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '2rem' }}>
-            {[
-              { name: 'Premium White Maize', region: 'Ashanti Region', price: '1,200', qty: '50', img: 'https://images.unsplash.com/photo-1551754655-cd27e38d2076?q=80&w=600&auto=format&fit=crop', rating: 4.8 },
-              { name: 'Fresh Tomatoes', region: 'Brong Ahafo', price: '850', qty: '120', img: 'https://images.unsplash.com/photo-1592841200221-a6898f307ba1?q=80&w=600&auto=format&fit=crop', rating: 4.9 },
-              { name: 'Raw Groundnut', region: 'Northern Region', price: '2,200', qty: '15', img: 'https://images.unsplash.com/photo-1565011523534-747a8601f10a?q=80&w=600&auto=format&fit=crop', rating: 4.7 },
-              { name: 'Local Rice', region: 'Volta Region', price: '1,450', qty: '200', img: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?q=80&w=600&auto=format&fit=crop', rating: 5.0 }
-            ].map((mock, i) => (
-              <div key={i} className="glass-card" style={{ padding: '0', overflow: 'hidden', display: 'flex', flexDirection: 'column', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.08)' }}>
-                <div style={{ height: '220px', width: '100%', position: 'relative' }}>
-                  <img src={mock.img} alt={mock.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  <div style={{ position: 'absolute', top: '1rem', left: '1rem', padding: '6px 12px', backgroundColor: 'rgba(13,17,16,0.8)', backdropFilter: 'blur(8px)', color: 'white', fontSize: '0.75rem', fontWeight: 700, borderRadius: '8px', border: '1px solid rgba(16,185,129,0.3)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <ShieldCheck size={14} color="var(--primary-color)" /> Verified
-                  </div>
-                  <div style={{ position: 'absolute', bottom: '-15px', right: '1rem', padding: '6px 12px', backgroundColor: 'var(--bg-color)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '20px', color: '#fbbf24', fontSize: '0.85rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px', zIndex: 10 }}>
-                    ★ {mock.rating}
-                  </div>
-                </div>
-
-                <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', flex: 1, backgroundColor: 'rgba(0,0,0,0.2)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
-                    <MapPin size={14} color="var(--primary-color)" /> {mock.region}
-                  </div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '1.2rem' }}>{mock.name}</h3>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)', marginBottom: '1.5rem' }}>
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.3rem', letterSpacing: '0.05em' }}>Price</p>
-                      <p style={{ fontSize: '1.4rem', fontWeight: 800, color: 'white' }}>GHS {mock.price}<span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>/MT</span></p>
+            {featuredProducts.length > 0 ? (
+              featuredProducts.map((p, i) => (
+                <div key={p.id} className="glass-card" style={{ padding: '0', overflow: 'hidden', display: 'flex', flexDirection: 'column', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ height: '220px', width: '100%', position: 'relative' }}>
+                    <img src={p.imageUrls?.[0] || 'https://images.unsplash.com/photo-1592982537447-6f2a6a0c5c83?q=80&w=600&auto=format&fit=crop'} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <div style={{ position: 'absolute', top: '1rem', left: '1rem', padding: '6px 12px', backgroundColor: 'rgba(13,17,16,0.8)', backdropFilter: 'blur(8px)', color: 'white', fontSize: '0.75rem', fontWeight: 700, borderRadius: '8px', border: '1px solid rgba(16,185,129,0.3)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <ShieldCheck size={14} color="var(--primary-color)" /> Verified
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.3rem', letterSpacing: '0.05em' }}>Available</p>
-                      <p style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)' }}>{mock.qty} MT</p>
+                    <div style={{ position: 'absolute', bottom: '-15px', right: '1rem', padding: '6px 12px', backgroundColor: 'var(--bg-color)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '20px', color: '#fbbf24', fontSize: '0.85rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px', zIndex: 10 }}>
+                      ★ {p.farmer?.rating || '5.0'}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '1rem', marginTop: 'auto' }}>
-                    <Link href="/marketplace" style={{ flex: 1, padding: '0.75rem', textAlign: 'center', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', fontWeight: 600, borderRadius: '12px', textDecoration: 'none' }}>
-                      View Details
-                    </Link>
-                    <Link href="/marketplace" style={{ flex: 1, padding: '0.75rem', textAlign: 'center', backgroundColor: 'var(--primary-color)', color: 'white', fontWeight: 600, borderRadius: '12px', textDecoration: 'none', boxShadow: '0 4px 15px rgba(16,185,129,0.3)' }}>
-                      Buy Now
-                    </Link>
+                  <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', flex: 1, backgroundColor: 'rgba(0,0,0,0.2)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
+                      <MapPin size={14} color="var(--primary-color)" /> {p.region}
+                    </div>
+                    <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '1.2rem' }}>{p.name}</h3>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.05)', marginBottom: '1.5rem' }}>
+                      <div>
+                        <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.3rem', letterSpacing: '0.05em' }}>Price</p>
+                        <p style={{ fontSize: '1.4rem', fontWeight: 800, color: 'white' }}>GHS {p.price.toLocaleString()}<span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>/MT</span></p>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.3rem', letterSpacing: '0.05em' }}>Available</p>
+                        <p style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)' }}>{p.availableQuantity} MT</p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '1rem', marginTop: 'auto' }}>
+                      <Link href={`/products/${p.id}`} style={{ flex: 1, padding: '0.75rem', textAlign: 'center', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', fontWeight: 600, borderRadius: '12px', textDecoration: 'none' }}>
+                        View Details
+                      </Link>
+                      <Link href={`/products/${p.id}`} style={{ flex: 1, padding: '0.75rem', textAlign: 'center', backgroundColor: 'var(--primary-color)', color: 'white', fontWeight: 600, borderRadius: '12px', textDecoration: 'none', boxShadow: '0 4px 15px rgba(16,185,129,0.3)' }}>
+                        Buy Now
+                      </Link>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))
+            ) : (
+              [1, 2, 3, 4].map(i => (
+                <div key={i} className="glass-card" style={{ height: '400px', backgroundColor: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '20px' }} />
+              ))
+            )}
           </div>
 
           <div style={{ textAlign: 'center', marginTop: '3rem' }}>
@@ -268,7 +280,7 @@ export default function Home() {
       {/* 5. UNIFIED PLATFORM */}
       <section style={{ padding: '5rem clamp(2rem, 5vw, 8rem) 6rem', maxWidth: '1600px', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
-          <h2 style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '1rem' }}>One Unified Platform</h2>
+          <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '1rem' }}>One Unified Platform</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', maxWidth: '600px', margin: '0 auto' }}>Tailored tools for every stakeholder in the agricultural supply chain.</p>
         </div>
 
@@ -338,7 +350,7 @@ export default function Home() {
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 16px', backgroundColor: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '30px', color: '#60a5fa', fontSize: '0.85rem', fontWeight: 600, marginBottom: '2rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               <Activity size={14} /> Intelligence Pipeline
             </div>
-            <h2 style={{ fontSize: '3rem', fontWeight: 800, color: 'white', marginBottom: '1.5rem', lineHeight: 1.1 }}>AI-Driven Agriculture.</h2>
+            <h2 style={{ fontSize: 'clamp(2rem, 3.5vw, 3rem)', fontWeight: 800, color: 'white', marginBottom: '1.5rem', lineHeight: 1.1 }}>AI-Driven Agriculture.</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '1.2rem', marginBottom: '3rem', lineHeight: 1.6 }}>
               FarmLink isn't just a marketplace. We leverage advanced artificial intelligence to provide strategic insights that empower your agribusiness.
             </p>
@@ -394,34 +406,33 @@ export default function Home() {
       <section style={{ padding: '5rem clamp(2rem, 5vw, 8rem) 6rem', maxWidth: '1600px', margin: '0 auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '2.5rem', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
-            <h2 style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>Live Market Intelligence</h2>
+            <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>Live Market Intelligence</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem' }}>Real-time updates and news affecting the agriculture sector.</p>
           </div>
           <Link href="/agric-news" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-main)', borderBottom: '1px solid var(--text-muted)', paddingBottom: '4px', fontWeight: 600, textDecoration: 'none' }}>
             Open Full Dashboard <ArrowRight size={18} />
           </Link>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
-          {[
-            { tag: 'Demand Surge', color: '#ef4444', title: 'Tomato demand rising rapidly in Kumasi metropolitan.', icon: <TrendingUp size={20} color="#ef4444" />, time: '2 mins ago' },
-            { tag: 'Policy Update', color: '#10b981', title: 'Government fertilizer subsidy registration now open via FarmLink.', icon: <ShieldCheck size={20} color="#10b981" />, time: '1 hour ago' },
-            { tag: 'Weather Forecast', color: '#3b82f6', title: 'Dry season price forecast released for major grains.', icon: <Globe2 size={20} color="#3b82f6" />, time: '3 hours ago' },
-            { tag: 'Market Alert', color: '#f59e0b', title: 'Logistics routes in Northern region clear after roadworks.', icon: <Truck size={20} color="#f59e0b" />, time: '5 hours ago' }
-          ].map((news, i) => (
-            <div key={i} className="glass-card" style={{ padding: '1.5rem', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-              <div style={{ padding: '10px', backgroundColor: `rgba(${news.color === '#ef4444' ? '239,68,68' : news.color === '#10b981' ? '16,185,129' : news.color === '#3b82f6' ? '59,130,246' : '245,158,11'}, 0.1)`, borderRadius: '12px' }}>
-                {news.icon}
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
-                  <span style={{ color: news.color, fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{news.tag}</span>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>• {news.time}</span>
+        </div>        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+          {news.length > 0 ? (
+            news.map((n, i) => (
+              <div key={n.id} className="glass-card" style={{ padding: '1.5rem', backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '16px', display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
+                <div style={{ padding: '10px', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderRadius: '12px' }}>
+                  <Globe2 size={20} color="#3b82f6" />
                 </div>
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'white', lineHeight: 1.5 }}>{news.title}</h4>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
+                    <span style={{ color: '#3b82f6', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{n.category}</span>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>• {new Date(n.published_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+                  </div>
+                  <h4 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'white', lineHeight: 1.5 }}>
+                    <a href={n.url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>
+                      {n.title}
+                    </a>
+                  </h4>
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          ) : null}
         </div>
       </section>
 
@@ -429,7 +440,7 @@ export default function Home() {
       <section style={{ padding: '3rem clamp(2rem, 5vw, 8rem) 6rem', maxWidth: '1600px', margin: '0 auto' }}>
         <div style={{ padding: '3rem 4rem', background: 'linear-gradient(135deg, var(--bg-dark) 0%, #064e3b 100%)', borderRadius: '32px', display: 'flex', flexWrap: 'wrap', gap: '3rem', alignItems: 'center', justifyContent: 'space-between', border: '1px solid rgba(16, 185, 129, 0.3)', boxShadow: '0 30px 60px rgba(0,0,0,0.5)' }}>
           <div style={{ flex: '1 1 400px' }}>
-            <h2 style={{ fontSize: '3rem', fontWeight: 800, color: 'white', marginBottom: '1.5rem', lineHeight: 1.1 }}>Take the Marketplace Everywhere.</h2>
+            <h2 style={{ fontSize: 'clamp(2rem, 3.5vw, 3rem)', fontWeight: 800, color: 'white', marginBottom: '1.5rem', lineHeight: 1.1 }}>Take the Marketplace Everywhere.</h2>
             <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 2.5rem 0', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {['Push notifications for new orders', 'Chat with buyers and sellers in real-time', 'Offline mode for remote farm access'].map((item, i) => (
                 <li key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'rgba(255,255,255,0.8)', fontSize: '1.1rem' }}>

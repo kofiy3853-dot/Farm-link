@@ -28,8 +28,8 @@
   --glass-blur: blur(12px);
 
   /* Micro-animations */
-  --transition-fast: 0s;
-  --transition-smooth: 0s;
+  --transition-fast: 0.15s ease;
+  --transition-smooth: 0.25s ease;
 }
 
 * {
@@ -686,10 +686,6 @@ textarea {
 
   .auth-card {
     padding: 1.5rem;
-  }
-
-  .glass-card {
-    padding: 1rem !important;
   }
 
   .role-selector {

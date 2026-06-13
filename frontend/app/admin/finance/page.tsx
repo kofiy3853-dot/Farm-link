@@ -90,6 +90,7 @@ export default function AdminFinancePage() {
                     <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '600px' }}>
                         <thead>
                             <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Date</th>
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Order ID</th>
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Product</th>
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Buyer</th>
@@ -102,7 +103,9 @@ export default function AdminFinancePage() {
                         <tbody>
                             {recentTransactions.map((tx: any) => (
                                 <tr key={tx.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', transition: 'background-color 0.2s' }} className="hover:bg-white/5">
-                                    <td style={{ padding: '1rem', color: 'var(--text-muted)' }} suppressHydrationWarning>{new Date(tx.createdAt).toLocaleDateString()}</td>
+                                    <td style={{ padding: '1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }} suppressHydrationWarning>
+                                        {new Date(tx.createdAt).toLocaleDateString()}
+                                    </td>
                                     <td style={{ padding: '1rem', color: 'var(--text-muted)', fontSize: '0.8rem', fontFamily: 'monospace' }}>
                                         {tx.id.substring(0, 8)}...
                                     </td>

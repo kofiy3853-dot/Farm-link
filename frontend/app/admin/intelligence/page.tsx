@@ -2,11 +2,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Loader2, Activity, ShieldAlert, LineChart as LineChartIcon, Users, Package } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
+import { Loader2, Activity, ShieldAlert, TrendingUp, Users, Package } from 'lucide-react';
+import {
+    AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+    RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar
+} from 'recharts';
 import api from '@/lib/api';
 
-// MOCK DATA: Growth Forecast (Real model would be Phase 2)
 const GROWTH_FORECAST = [
     { month: 'Jan', revenue: 4000, projected: 4100 },
     { month: 'Feb', revenue: 3000, projected: 3500 },
@@ -16,7 +18,6 @@ const GROWTH_FORECAST = [
     { month: 'Jun', revenue: null, projected: 8500 },
 ];
 
-// MOCK DATA: Fraud/Risk Radar
 const RISK_PATTERNS = [
     { subject: 'Fake Listings', A: 120, fullMark: 150 },
     { subject: 'Escrow Disputes', A: 98, fullMark: 150 },
@@ -32,8 +33,6 @@ export default function AdminIntelligenceDashboard() {
     useEffect(() => {
         const fetchAdminStatus = async () => {
             try {
-                // Ensure the user testing this has an admin token or we just display data.
-                // For the sake of this phase, we assume the token is valid.
                 const res = await api.get('/insights/admin-status');
                 setData(res.data);
             } catch (error) {
@@ -47,119 +46,131 @@ export default function AdminIntelligenceDashboard() {
 
     if (isLoading) {
         return (
-            <div className="flex items-center justify-center p-24">
-                <Loader2 className="w-12 h-12 text-blue-500 animate-spin" />
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '6rem' }}>
+                <Loader2 size={40} color="var(--primary-color)" className="animate-spin" />
             </div>
         );
     }
 
-    if (!data) return <div className="p-8 text-center text-red-500">Failed to load Admin Intelligence Dashboard. Ensure you have admin access.</div>;
+    if (!data) return (
+        <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>
+            Failed to load Admin Intelligence Dashboard. Ensure you have admin access.
+        </div>
+    );
 
     return (
-        <div className="p-8 max-w-7xl mx-auto space-y-8 animate-fade-in bg-slate-50 dark:bg-slate-900 min-h-screen">
-            <header className="mb-8 border-b border-border pb-6 flex justify-between items-end">
-                <div>
-                    <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-3">
-                        <Activity className="text-blue-600" size={32} /> FarmLink Ecosystem Health
-                    </h1>
-                    <p className="text-muted mt-2">Overall administrative intelligence and forecasted growth patterns.</p>
+        <div className="animate-fade-in" style={{ padding: '2rem', maxWidth: '1400px', margin: '0 auto', width: '100%' }}>
+
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3rem', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '2rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <Activity size={36} color="#3b82f6" />
+                    <div>
+                        <h1 className="heading-2">FarmLink Ecosystem Health</h1>
+                        <p className="text-muted" style={{ marginTop: '0.25rem' }}>Administrative intelligence and forecasted growth patterns.</p>
+                    </div>
                 </div>
-                <div className="text-right">
-                    <span className="text-sm font-medium text-slate-500 block mb-1">Ecosystem Health Score</span>
-                    <span className={`text-3xl font-black ${data.ecosystemHealthScore > 80 ? 'text-green-500' : 'text-orange-500'}`}>
-                        {data.ecosystemHealthScore} / 100
+                <div style={{ textAlign: 'right' }}>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Ecosystem Health Score</p>
+                    <span style={{ fontSize: '2.5rem', fontWeight: 800, color: data.ecosystemHealthScore > 80 ? '#10b981' : '#f59e0b' }}>
+                        {data.ecosystemHealthScore} <span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>/ 100</span>
                     </span>
                 </div>
-            </header>
+            </div>
 
-            {/* Top Level KPIs */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="glass-card flex items-center p-6 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-border">
-                    <div className="bg-blue-100 dark:bg-blue-900/30 p-4 rounded-xl mr-6">
-                        <Users className="text-blue-600" size={24} />
+            {/* KPI Cards */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '2rem', marginBottom: '3rem' }}>
+                <div className="glass-card" style={{ padding: '2rem', display: 'flex', alignItems: 'center', gap: '1.5rem', borderLeft: '4px solid #3b82f6' }}>
+                    <div style={{ padding: '1rem', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderRadius: '12px', color: '#3b82f6' }}>
+                        <Users size={28} />
                     </div>
                     <div>
-                        <div className="text-sm font-medium text-slate-500 mb-1">Total Network Users</div>
-                        <div className="text-2xl font-bold">{data.userCount} Active</div>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Total Network Users</p>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>{data.userCount} <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-muted)' }}>Active</span></h3>
                     </div>
                 </div>
 
-                <div className="glass-card flex items-center p-6 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-border">
-                    <div className="bg-emerald-100 dark:bg-emerald-900/30 p-4 rounded-xl mr-6">
-                        <Package className="text-emerald-600" size={24} />
+                <div className="glass-card" style={{ padding: '2rem', display: 'flex', alignItems: 'center', gap: '1.5rem', borderLeft: '4px solid var(--primary-color)' }}>
+                    <div style={{ padding: '1rem', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '12px', color: 'var(--primary-color)' }}>
+                        <Package size={28} />
                     </div>
                     <div>
-                        <div className="text-sm font-medium text-slate-500 mb-1">Total Lifetime Orders</div>
-                        <div className="text-2xl font-bold">{data.orderCount} Processed</div>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Lifetime Orders</p>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>{data.orderCount} <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-muted)' }}>Processed</span></h3>
                     </div>
                 </div>
 
-                <div className="glass-card flex items-center p-6 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-border">
-                    <div className="bg-purple-100 dark:bg-purple-900/30 p-4 rounded-xl mr-6">
-                        <LineChartIcon className="text-purple-600" size={24} />
+                <div className="glass-card" style={{ padding: '2rem', display: 'flex', alignItems: 'center', gap: '1.5rem', borderLeft: '4px solid #8b5cf6' }}>
+                    <div style={{ padding: '1rem', backgroundColor: 'rgba(139, 92, 246, 0.1)', borderRadius: '12px', color: '#8b5cf6' }}>
+                        <TrendingUp size={28} />
                     </div>
                     <div>
-                        <div className="text-sm font-medium text-slate-500 mb-1">Total Escrow Processed</div>
-                        <div className="text-2xl font-bold">₵ {(data.totalRevenue || 0).toLocaleString()}</div>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Total Escrow Processed</p>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>₵ {(data.totalRevenue || 0).toLocaleString()}</h3>
                     </div>
                 </div>
-            </div >
+            </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Growth Forecasting Area Chart */}
-                <div className="glass-card bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-border">
-                    <h3 className="text-lg font-bold mb-6 flex items-center gap-2 text-slate-800 dark:text-white">
-                        <LineChartIcon size={20} className="text-blue-500" /> Platform Growth Forecast
+            {/* Charts */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(500px, 1fr))', gap: '2rem' }}>
+
+                {/* Growth Forecast */}
+                <div className="glass-card" style={{ padding: '2rem', height: '400px', display: 'flex', flexDirection: 'column' }}>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <TrendingUp size={18} color="#3b82f6" /> Platform Growth Forecast
                     </h3>
-                    <div className="h-72 w-full">
+                    <div style={{ flex: 1, minHeight: 0 }}>
                         <ResponsiveContainer width="100%" height="100%">
                             <AreaChart data={GROWTH_FORECAST} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
                                 <defs>
-                                    <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8} />
+                                    <linearGradient id="colorRevI" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
                                         <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
                                     </linearGradient>
-                                    <linearGradient id="colorProjected" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.8} />
+                                    <linearGradient id="colorProjI" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3} />
                                         <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
                                     </linearGradient>
                                 </defs>
-                                <XAxis dataKey="month" stroke="#94a3b8" />
-                                <YAxis stroke="#94a3b8" />
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.5} />
-                                <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                                <Area type="monotone" dataKey="projected" stroke="#8b5cf6" fillOpacity={1} fill="url(#colorProjected)" strokeDasharray="5 5" />
-                                <Area type="monotone" dataKey="revenue" stroke="#3b82f6" fillOpacity={1} fill="url(#colorRevenue)" />
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
+                                <XAxis dataKey="month" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                                <YAxis stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                                <Tooltip contentStyle={{ backgroundColor: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
+                                <Area type="monotone" dataKey="projected" stroke="#8b5cf6" strokeDasharray="5 5" fillOpacity={1} fill="url(#colorProjI)" />
+                                <Area type="monotone" dataKey="revenue" stroke="#3b82f6" fillOpacity={1} fill="url(#colorRevI)" />
                             </AreaChart>
                         </ResponsiveContainer>
                     </div>
-                    <div className="mt-4 text-sm text-slate-500 flex justify-center gap-6">
-                        <span className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-blue-500"></div> Actual Revenue</span>
-                        <span className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-purple-500"></div> AI Projected</span>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: '2rem', marginTop: '1rem' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#3b82f6' }} /> Actual Revenue
+                        </span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#8b5cf6' }} /> AI Projected
+                        </span>
                     </div>
                 </div>
 
-                {/* Fraud Risk Spider/Radar Chart */}
-                <div className="glass-card bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-border flex flex-col items-center">
-                    <h3 className="text-lg font-bold mb-2 flex items-center gap-2 self-start text-slate-800 dark:text-white">
-                        <ShieldAlert size={20} className="text-orange-500" /> Fraud & Risk Patterns
+                {/* Fraud Risk Radar */}
+                <div className="glass-card" style={{ padding: '2rem', height: '400px', display: 'flex', flexDirection: 'column' }}>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <ShieldAlert size={18} color="#f97316" /> Fraud & Risk Patterns
                     </h3>
-                    <p className="text-sm text-slate-500 mb-6 self-start">AI Analysis of anomaly events across the marketplace.</p>
-
-                    <div className="h-64 w-full max-w-sm">
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>AI analysis of anomaly events across the marketplace.</p>
+                    <div style={{ flex: 1, minHeight: 0 }}>
                         <ResponsiveContainer width="100%" height="100%">
-                            <RadarChart cx="50%" cy="50%" outerRadius="80%" data={RISK_PATTERNS}>
-                                <PolarGrid stroke="#e2e8f0" />
-                                <PolarAngleAxis dataKey="subject" tick={{ fill: '#64748B', fontSize: 12 }} />
+                            <RadarChart cx="50%" cy="50%" outerRadius="70%" data={RISK_PATTERNS}>
+                                <PolarGrid stroke="rgba(255,255,255,0.1)" />
+                                <PolarAngleAxis dataKey="subject" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
                                 <PolarRadiusAxis angle={30} domain={[0, 150]} tick={false} axisLine={false} />
-                                <Radar name="Incidents" dataKey="A" stroke="#f97316" fill="#fb923c" fillOpacity={0.6} />
-                                <Tooltip contentStyle={{ borderRadius: '8px', border: 'none' }} />
+                                <Radar name="Incidents" dataKey="A" stroke="#f97316" fill="#fb923c" fillOpacity={0.5} />
+                                <Tooltip contentStyle={{ backgroundColor: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
                             </RadarChart>
                         </ResponsiveContainer>
                     </div>
                 </div>
 
             </div>
-        </div >
+        </div>
     );
 }

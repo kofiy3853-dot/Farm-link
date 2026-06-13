@@ -1,5 +1,5 @@
 datasource db {
-  provider = "postgresql"
+  provider = "mongodb"
   url      = env("DATABASE_URL")
 }
 
@@ -8,7 +8,7 @@ generator client {
 }
 
 model User {
-  id       String @id @default(uuid())
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
   name     String
   email    String @unique
   password String
@@ -58,7 +58,7 @@ model User {
 }
 
 model Product {
-  id          String   @id @default(uuid())
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
   name        String
   price       Float
   imageUrls   String[]
@@ -77,7 +77,7 @@ model Product {
   isSoldOut         Boolean  @default(false)
 
   farmer    User     @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  farmerId  String
+  farmerId  String   @db.ObjectId
   orders    Order[]
   chats     Chat[]
   createdAt DateTime @default(now())
@@ -93,11 +93,11 @@ enum Category {
 }
 
 model Order {
-  id         String  @id @default(uuid())
+  id         String  @id @default(auto()) @map("_id") @db.ObjectId
   customer   User    @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  customerId String
+  customerId String  @db.ObjectId
   product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productId  String
+  productId  String  @db.ObjectId
   quantity   Int     @default(1)
   totalprice Float
 
@@ -118,21 +118,21 @@ model Order {
 }
 
 model Chat {
-  id         String    @id @default(uuid())
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
   customer   User      @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  customerId String
+  customerId String    @db.ObjectId
   product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  productId  String
+  productId  String    @db.ObjectId
   messages   Message[]
   createdAt  DateTime  @default(now())
 }
 
 model Message {
-  id       String      @id @default(uuid())
+  id       String      @id @default(auto()) @map("_id") @db.ObjectId
   chat     Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  chatId   String
+  chatId   String      @db.ObjectId
   sender   User        @relation(fields: [senderId], references: [id], onDelete: Cascade)
-  senderId String
+  senderId String      @db.ObjectId
   content  String
   type     MessageType @default(TEXT)
 
@@ -169,9 +169,9 @@ enum MessageDeleteStatus {
 }
 
 model Notification {
-  id        String   @id @default(uuid())
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId    String
+  userId    String   @db.ObjectId
   type      String
   message   String
   isRead    Boolean  @default(false)
@@ -197,9 +197,9 @@ enum Role {
 }
 
 model Wallet {
-  id            String        @id @default(uuid())
+  id            String        @id @default(auto()) @map("_id") @db.ObjectId
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId        String        @unique
+  userId        String        @unique @db.ObjectId
   balance       Float         @default(0)
   escrowBalance Float         @default(0)
   currency      String        @default("GHS")
@@ -209,9 +209,9 @@ model Wallet {
 }
 
 model Transaction {
-  id          String   @id @default(uuid())
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
   wallet      Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  walletId    String
+  walletId    String   @db.ObjectId
   amount      Float
   type        String // DEPOSIT, WITHDRAWAL, ESCROW_HOLD, ESCROW_RELEASE
   status      String // PENDING, COMPLETED, FAILED
@@ -221,11 +221,11 @@ model Transaction {
 }
 
 model Dispute {
-  id          String   @id @default(uuid())
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
   order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderId     String   @unique
+  orderId     String   @unique @db.ObjectId
   raisedBy    User     @relation("DisputeRaisedBy", fields: [raisedById], references: [id])
-  raisedById  String
+  raisedById  String   @db.ObjectId
   reason      String
   status      String   @default("OPEN") // OPEN, UNDER_REVIEW, RESOLVED_REFUND, RESOLVED_RELEASE
   evidenceUrl String?
@@ -235,7 +235,7 @@ model Dispute {
 }
 
 model AuditLog {
-  id          String   @id @default(uuid())
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
   action      String // e.g., ORDER_CREATED, PAYMENT_ESCROWED, DISPUTE_RAISED, ADMIN_RESOLUTION
   entityId    String // ID of the related entity (Order, Dispute, Wallet)
   entityType  String // ORDER, DISPUTE, WALLET
@@ -249,9 +249,9 @@ model AuditLog {
 // ==========================================
 
 model Vehicle {
-  id              String    @id @default(uuid())
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
   owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  ownerId         String
+  ownerId         String    @db.ObjectId
   licensePlate    String    @unique
   vehicleType     String // Pickup, 10-Ton Truck, Cold Storage
   capacityMT      Float // Metric tons
@@ -265,13 +265,13 @@ model Vehicle {
 }
 
 model DeliveryRoute {
-  id        String   @id @default(uuid())
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderId   String   @unique
+  orderId   String   @unique @db.ObjectId
   driver    User?    @relation("DriverRoutes", fields: [driverId], references: [id])
-  driverId  String?
+  driverId  String?  @db.ObjectId
   vehicle   Vehicle? @relation(fields: [vehicleId], references: [id])
-  vehicleId String?
+  vehicleId String?  @db.ObjectId
 
   pickupLocation  String
   pickupLat       Float?
@@ -292,9 +292,9 @@ model DeliveryRoute {
 }
 
 model Warehouse {
-  id              String               @id @default(uuid())
+  id              String               @id @default(auto()) @map("_id") @db.ObjectId
   manager         User                 @relation(fields: [managerId], references: [id])
-  managerId       String
+  managerId       String               @db.ObjectId
   name            String
   location        String
   totalCapacityMT Float
@@ -307,11 +307,11 @@ model Warehouse {
 }
 
 model WarehouseInventory {
-  id          String    @id @default(uuid())
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
   warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
-  warehouseId String
+  warehouseId String    @db.ObjectId
   owner       User      @relation(fields: [ownerId], references: [id])
-  ownerId     String // Usually a BUYER storing bulk purchases
+  ownerId     String    @db.ObjectId // Usually a BUYER storing bulk purchases
   productName String
   quantityMT  Float
   storedAt    DateTime  @default(now())
@@ -324,10 +324,10 @@ model WarehouseInventory {
 // ==========================================
 
 model AgricNews {
-  id           String   @id @default(uuid())
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
   title        String
   summary      String
-  content      String?  @db.Text
+  content      String?  
   source       String
   image        String?
   url          String   @unique
