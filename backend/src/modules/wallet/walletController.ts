@@ -1,32 +1,34 @@
-import type { Request, Response } from "express";
-import { WalletService } from "./walletService.js";
+import type { Request, Response } from 'express';
+import { WalletService } from './walletService.js';
+import { asyncHandler, forbidden } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
+import { env } from '../../config/env.js';
 
 export class WalletController {
-    static async getWallet(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const userId = req.user.id;
-            const data = await WalletService.getWalletAndTransactions(userId);
-            res.json(data);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+    static getWallet = asyncHandler(async (req: Request, res: Response) => {
+        const data = await WalletService.getWalletAndTransactions(currentUser(req).id);
+        res.json(data);
+    });
+
+    static withdraw = asyncHandler(async (req: Request, res: Response) => {
+        const { amount, reference } = req.body as { amount: number; reference?: string };
+        const result = await WalletService.requestWithdrawal(
+            currentUser(req).id,
+            amount,
+            reference
+        );
+        res.json({ message: 'Withdrawal requested', ...result });
+    });
+
+    static simulateTransaction = asyncHandler(async (req: Request, res: Response) => {
+        // This endpoint mints balance out of thin air. It must never be reachable
+        // in production.
+        if (!env.demoMode) {
+            throw forbidden('Simulated funding is disabled');
         }
-    }
 
-    static async simulateTransaction(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const userId = req.user.id;
-            const { amount, type, reference } = req.body;
-
-            if (!amount || amount <= 0) {
-                return res.status(400).json({ error: "Amount must be greater than 0" });
-            }
-
-            const transaction = await WalletService.simulateDeposit(userId, amount, type, reference);
-            res.json({ message: "Transaction successful", transaction });
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
+        const { amount, reference } = req.body as { amount: number; reference?: string };
+        const wallet = await WalletService.simulateDeposit(currentUser(req).id, amount, reference);
+        res.json({ message: 'Transaction successful', wallet });
+    });
 }

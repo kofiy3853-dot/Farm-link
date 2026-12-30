@@ -4,30 +4,40 @@ services:
     runtime: node
     plan: free
     rootDir: backend
-    buildCommand: npm install && npx prisma generate && npm run build
+    # `postinstall` already runs `prisma generate`, and `npm run build` does too.
+    buildCommand: npm install && npm run build
     startCommand: node dist/server.js
+    healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
         value: 20
+      - key: NODE_ENV
+        value: production
       - key: PORT
         value: 5000
+      # MongoDB Atlas connection string (this project uses the MongoDB provider).
       - key: DATABASE_URL
-        fromDatabase:
-          name: farmlink-db
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
         value: 7d
+      # Comma-separated list of allowed browser origins, e.g.
+      # https://farmlink.example.com,https://www.farmlink.example.com
+      - key: FRONTEND_URL
+        sync: false
+      # Never allow wallet top-ups or demo data in production.
+      - key: DEMO_MODE
+        value: false
+      - key: NEWS_FETCH_ENABLED
+        value: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: nvidia/nemotron-3.5-lightning:free
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
-
-databases:
-  - name: farmlink-db
-    plan: free
-    databaseName: farmlink
-    user: farmlink_user

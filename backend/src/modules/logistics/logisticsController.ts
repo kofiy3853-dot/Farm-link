@@ -1,140 +1,169 @@
-import type { Request, Response } from "express";
-import { prisma } from "../../config/prisma.js";
-import { getIO } from "../../socket/index.js";
+import type { Request, Response } from 'express';
+import { prisma } from '../../config/prisma.js';
+import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
+import { emitToOrder, emitToUser } from '../../socket/index.js';
 
 export class LogisticsController {
-    // 1. Get all OPEN delivery requests
-    static async getAvailableRoutes(req: Request, res: Response) {
-        try {
-            const routes = await prisma.deliveryRoute.findMany({
-                where: { routeStatus: 'PENDING' },
-                include: {
-                    order: {
-                        include: {
-                            product: { select: { name: true, imageUrls: true } },
-                            customer: { select: { name: true, email: true } }
-                        }
-                    }
+    // 1. Open delivery requests
+    static getAvailableRoutes = asyncHandler(async (_req: Request, res: Response) => {
+        const routes = await prisma.deliveryRoute.findMany({
+            where: { routeStatus: 'PENDING' },
+            include: {
+                order: {
+                    include: {
+                        product: { select: { name: true, imageUrls: true, region: true } },
+                        customer: { select: { name: true } },
+                    },
                 },
-                orderBy: { createdAt: 'desc' }
-            });
-            res.json(routes);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+        });
+        res.json(routes);
+    });
 
-    // 2. Get my assigned routes
-    static async getMyRoutes(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const driverId = req.user.id;
-            const routes = await prisma.deliveryRoute.findMany({
-                where: { driverId },
-                include: {
-                    order: {
-                        include: {
-                            product: { select: { name: true, imageUrls: true } }
-                        }
-                    }
+    // 2. Routes assigned to the authenticated driver
+    static getMyRoutes = asyncHandler(async (req: Request, res: Response) => {
+        const routes = await prisma.deliveryRoute.findMany({
+            where: { driverId: currentUser(req).id },
+            include: {
+                order: {
+                    include: { product: { select: { name: true, imageUrls: true } } },
                 },
-                orderBy: { updatedAt: 'desc' }
+            },
+            orderBy: { updatedAt: 'desc' },
+            take: 200,
+        });
+        res.json(routes);
+    });
+
+    // 3. Accept a route (atomic: only one driver can win the race)
+    static acceptRoute = asyncHandler(async (req: Request, res: Response) => {
+        const driverId = currentUser(req).id;
+        const routeId = req.params.id as string;
+        const { vehicleId } = req.body as { vehicleId?: string };
+
+        const existing = await prisma.deliveryRoute.findUnique({ where: { id: routeId } });
+        if (!existing) throw notFound('Route not found');
+
+        if (vehicleId) {
+            const vehicle = await prisma.vehicle.findUnique({
+                where: { id: vehicleId },
+                select: { ownerId: true },
             });
-            res.json(routes);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    // 3. Accept a route
-    static async acceptRoute(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            const { vehicleId } = req.body;
-            // @ts-ignore
-            const driverId = req.user.id;
-
-            const existing = await prisma.deliveryRoute.findUnique({ where: { id } });
-            if (!existing || existing.routeStatus !== 'PENDING') {
-                return res.status(400).json({ error: "Route unavailable or already assigned." });
+            if (!vehicle || vehicle.ownerId !== driverId) {
+                throw forbidden('You can only assign your own vehicle');
             }
+        }
 
-            const route = await prisma.deliveryRoute.update({
-                where: { id },
-                data: {
-                    driverId,
-                    ...(vehicleId && { vehicleId }),
-                    routeStatus: 'ACCEPTED'
+        const claimed = await prisma.deliveryRoute.updateMany({
+            where: { id: routeId, routeStatus: 'PENDING' },
+            data: {
+                driverId,
+                routeStatus: 'ACCEPTED',
+                ...(vehicleId ? { vehicleId } : {}),
+            },
+        });
+        if (claimed.count !== 1) {
+            throw conflict('Route unavailable or already assigned.');
+        }
+
+        const route = await prisma.deliveryRoute.findUnique({ where: { id: routeId } });
+        const order = await prisma.order.findUnique({
+            where: { id: existing.orderId },
+            include: { product: { select: { farmerId: true } } },
+        });
+
+        if (order) {
+            emitToUser(
+                order.customerId,
+                'notification',
+                {
+                    type: 'logistics',
+                    message: `A truck has been assigned to Order #${order.id.slice(0, 8)}`,
                 }
-            });
-
-            // Notify Customer & Farmer via Sockets
-            const io = getIO();
-            const order = await prisma.order.findUnique({ where: { id: existing.orderId }, include: { product: true } });
-            if (order) {
-                io.to(order.customerId).emit('notification', { type: 'logistics', message: `A truck has been assigned to Order #${order.id.slice(0, 8)}` });
-                io.to(order.product.farmerId).emit('notification', { type: 'logistics', message: `A truck is en-route for pickup for Order #${order.id.slice(0, 8)}` });
-            }
-
-            res.json(route);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+            );
+            emitToUser(
+                order.product.farmerId,
+                'notification',
+                {
+                    type: 'logistics',
+                    message: `A truck is en-route for pickup for Order #${order.id.slice(0, 8)}`,
+                }
+            );
         }
-    }
 
-    // 4. Update status (AT_PICKUP -> IN_TRANSIT -> DELIVERED)
-    static async updateRouteStatus(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            const { routeStatus, driverNotes, proofOfDeliveryUrl } = req.body;
+        res.json(route);
+    });
 
-            // @ts-ignore
-            const driverId = req.user.id;
+    // 4. Update route status
+    static updateRouteStatus = asyncHandler(async (req: Request, res: Response) => {
+        const driverId = currentUser(req).id;
+        const routeId = req.params.id as string;
+        const { routeStatus, driverNotes, proofOfDeliveryUrl } = req.body as {
+            routeStatus: 'AT_PICKUP' | 'IN_TRANSIT' | 'DELIVERED';
+            driverNotes?: string;
+            proofOfDeliveryUrl?: string;
+        };
 
-            const route = await prisma.deliveryRoute.update({
-                where: { id, driverId },
+        const existing = await prisma.deliveryRoute.findUnique({ where: { id: routeId } });
+        if (!existing) throw notFound('Route not found');
+        if (existing.driverId !== driverId) throw forbidden('This route is not assigned to you');
+
+        const route = await prisma.$transaction(async (tx) => {
+            const updated = await tx.deliveryRoute.update({
+                where: { id: routeId },
                 data: {
                     routeStatus,
-                    ...(driverNotes && { driverNotes }),
-                    ...(proofOfDeliveryUrl && { proofOfDeliveryUrl }),
-                    ...(routeStatus === 'DELIVERED' ? { actualDelivery: new Date() } : {})
-                }
+                    ...(driverNotes ? { driverNotes } : {}),
+                    ...(proofOfDeliveryUrl ? { proofOfDeliveryUrl } : {}),
+                    ...(routeStatus === 'DELIVERED' ? { actualDelivery: new Date() } : {}),
+                },
             });
 
-            // If delivered, let's also auto-update the main Order status
             if (routeStatus === 'DELIVERED') {
-                await prisma.order.update({
-                    where: { id: route.orderId },
-                    data: { status: 'delivered' }
+                // Only advance orders that are actually in transit; never resurrect
+                // cancelled/completed orders.
+                await tx.order.updateMany({
+                    where: {
+                        id: updated.orderId,
+                        status: { in: ['processing', 'packed', 'shipped'] },
+                    },
+                    data: { status: 'delivered' },
                 });
             }
 
-            res.json(route);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+            return updated;
+        });
+
+        res.json(route);
+    });
+
+    // 5. Live tracking ping
+    static updateLocation = asyncHandler(async (req: Request, res: Response) => {
+        const driverId = currentUser(req).id;
+        const routeId = req.params.id as string;
+        const { lat, lng } = req.body as { lat: number; lng: number };
+
+        const existing = await prisma.deliveryRoute.findUnique({ where: { id: routeId } });
+        if (!existing) throw notFound('Route not found');
+        if (existing.driverId !== driverId) throw forbidden('This route is not assigned to you');
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+            throw badRequest('Invalid coordinates');
         }
-    }
 
-    // 5. Update live tracking location
-    static async updateLocation(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            const { lat, lng } = req.body;
-            // @ts-ignore
-            const driverId = req.user.id;
+        const route = await prisma.deliveryRoute.update({
+            where: { id: routeId },
+            data: { currentLat: lat, currentLng: lng },
+        });
 
-            const route = await prisma.deliveryRoute.update({
-                where: { id, driverId },
-                data: { currentLat: lat, currentLng: lng }
-            });
+        emitToOrder(route.orderId, 'truck_location', {
+            lat,
+            lng,
+            routeId: route.id,
+        });
 
-            // Re-broadcast Live Maps
-            const io = getIO();
-            io.to(route.orderId).emit('truck_location', { lat, lng, routeId: route.id });
-
-            res.json({ success: true });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        res.json({ success: true });
+    });
 }

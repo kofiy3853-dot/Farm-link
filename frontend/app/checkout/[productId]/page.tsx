@@ -1,275 +1,754 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { Truck, ShieldCheck, CreditCard, CheckCircle2, Leaf, Package, AlertCircle } from 'lucide-react';
+import { Suspense, useState, useEffect, use } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Truck,
+  ShieldCheck,
+  CreditCard,
+  CheckCircle2,
+  Package,
+  AlertCircle,
+  MapPin,
+  Repeat,
+  Landmark,
+  Smartphone,
+  Lock,
+  Sparkles,
+} from 'lucide-react';
 import api from '@/lib/api';
+import { useAuthStore } from '@/lib/store';
+import { GHANA_REGIONS } from '@/lib/ghanaRegions';
+import { formatCategory, getCategoryIcon } from '@/lib/productCategories';
+import '../checkout.css';
 
-export default function CheckoutPage({ params }: { params: { productId: string } }) {
-    const router = useRouter();
-    const [product, setProduct] = useState<any>(null);
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState('');
+interface CheckoutProduct {
+  id: string;
+  name: string;
+  price: number;
+  imageUrls?: string[];
+  category?: string;
+  region: string;
+  availableQuantity: number;
+  minOrderQuantity?: number;
+  qualityGrade?: string;
+  isOrganic?: boolean;
+  isSoldOut?: boolean;
+  farmer?: {
+    id: string;
+    name: string;
+    isVerified?: boolean;
+    rating?: number;
+  };
+}
 
-    // Form State
-    const [quantity, setQuantity] = useState(1);
-    const [deliveryRegion, setDeliveryRegion] = useState('');
-    const [logisticsPartner, setLogisticsPartner] = useState('');
-    const [paymentMethod, setPaymentMethod] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
+interface OrderQuote {
+  unitPrice: number;
+  quantity: number;
+  subtotal: number;
+  deliveryCost: number;
+  totalPrice: number;
+}
 
-    useEffect(() => {
-        fetchProductData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [params.productId]);
+const LOGISTICS_OPTIONS = [
+  {
+    value: 'FarmLink Fleet',
+    title: 'FarmLink Fleet',
+    desc: 'Dispatched to a FarmLink driver — driver-reported route updates.',
+    rateLabel: '1.2x managed rate',
+  },
+  {
+    value: 'Third-Party Transporter',
+    title: 'Third-Party Transporter',
+    desc: 'Order dispatched to a third-party driver on FarmLink — no external verification.',
+    rateLabel: '0.9x partner rate',
+  },
+  {
+    value: 'Self-Pickup',
+    title: 'Self-Pickup',
+    desc: 'Arrange your own truck and collect directly at the farm gate.',
+    rateLabel: 'GHS 0 delivery',
+  },
+] as const;
+
+const PAYMENT_OPTIONS = [
+  {
+    id: 'ESCROW',
+    title: 'Pay from FarmLink Wallet (Escrow)',
+    desc: 'Funds held securely in your FarmLink wallet until you confirm delivery.',
+    badge: 'Escrow Protected',
+    icon: Landmark,
+  },
+  {
+    id: 'CASH_ON_DELIVERY',
+    title: 'Pay on Delivery (No Funds Collected)',
+    desc: 'Order recorded; payment arranged directly with the farmer outside FarmLink.',
+    badge: 'Offline Payment',
+    icon: Smartphone,
+  },
+] as const;
+
+function CheckoutContent({ params }: { params: Promise<{ productId: string }> }) {
+  const { productId } = use(params);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedQuantity = searchParams.get('quantity');
+  const requestedRegion = searchParams.get('deliveryRegion');
+  const requestedPartner = searchParams.get('logisticsPartner');
+
+  const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
+
+  const [product, setProduct] = useState<CheckoutProduct | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [needsWalletTopUp, setNeedsWalletTopUp] = useState(false);
+
+  // Form State
+  const [quantity, setQuantity] = useState(1);
+  const [deliveryRegion, setDeliveryRegion] = useState('');
+  const [logisticsPartner, setLogisticsPartner] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurringInterval, setRecurringInterval] = useState<'WEEKLY' | 'MONTHLY'>('WEEKLY');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Server-computed pricing
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const [quoteError, setQuoteError] = useState('');
+  const [isQuoting, setIsQuoting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
 
     const fetchProductData = async () => {
-        try {
-            const res = await api.get(`/products/${params.productId}`);
-            setProduct(res.data);
-            setQuantity(res.data.minOrderQuantity || 1);
-        } catch {
-            setError('Failed to load product for checkout.');
-        } finally {
-            setIsLoading(false);
+      setIsLoading(true);
+      try {
+        const res = await api.get<CheckoutProduct>(`/products/${productId}`);
+        if (cancelled) return;
+
+        const data = res.data;
+        const minQty = data.minOrderQuantity || 1;
+        const maxQty = Math.max(minQty, data.availableQuantity || minQty);
+        const parsedQty = Number.parseInt(requestedQuantity || '', 10);
+
+        setProduct(data);
+        setQuantity(
+          Number.isInteger(parsedQty) && parsedQty >= minQty
+            ? Math.min(parsedQty, maxQty)
+            : minQty
+        );
+
+        if (requestedRegion && (GHANA_REGIONS as readonly string[]).includes(requestedRegion)) {
+          setDeliveryRegion(requestedRegion);
+        } else if (data.region && (GHANA_REGIONS as readonly string[]).includes(data.region)) {
+          setDeliveryRegion(data.region);
         }
+
+        if (
+          requestedPartner &&
+          LOGISTICS_OPTIONS.some((option) => option.value === requestedPartner)
+        ) {
+          setLogisticsPartner(requestedPartner);
+        } else {
+          setLogisticsPartner('FarmLink Fleet');
+        }
+      } catch {
+        if (!cancelled) setError('Failed to load product for checkout.');
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
     };
 
-    // Logistics Pricing Mock Matrix
-    const calculateDeliveryCost = () => {
-        if (!deliveryRegion || !logisticsPartner) return 0;
-
-        let baseCost = 0;
-        if (deliveryRegion === product?.region) baseCost = 50 * quantity; // Same region
-        else baseCost = 150 * quantity; // Inter-region
-
-        if (logisticsPartner === 'FarmLink Fleet') return baseCost * 1.2; // Premium cold chain
-        if (logisticsPartner === 'Third-Party Transporter') return baseCost * 0.9;
-        if (logisticsPartner === 'Self-Pickup') return 0;
-
-        return baseCost; // Default fallback
+    void fetchProductData();
+    return () => {
+      cancelled = true;
     };
+  }, [productId, requestedQuantity, requestedRegion, requestedPartner]);
 
-    const handleCheckout = async () => {
-        if (!deliveryRegion || !logisticsPartner || !paymentMethod) {
-            setError('Please complete all checkout fields.');
-            return;
-        }
+  const canQuote = Boolean(
+    product &&
+      deliveryRegion &&
+      logisticsPartner &&
+      !product.isSoldOut &&
+      product.availableQuantity > 0
+  );
 
-        if (quantity < (product.minOrderQuantity || 1)) {
-            setError(`Minimum order quantity is ${product.minOrderQuantity || 1} MT`);
-            return;
-        }
+  useEffect(() => {
+    if (!canQuote) return;
 
-        setIsSubmitting(true);
-        setError('');
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsQuoting(true);
+      try {
+        const { data } = await api.post<OrderQuote>('/orders/quote', {
+          productId,
+          quantity,
+          logisticsPartner,
+          deliveryRegion,
+        });
+        if (cancelled) return;
+        setQuote(data);
+        setQuoteError('');
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const apiError = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+        setQuote(null);
+        setQuoteError(apiError || 'Could not calculate delivery cost.');
+      } finally {
+        if (!cancelled) setIsQuoting(false);
+      }
+    }, 250);
 
-        try {
-            await api.post('/orders', {
-                productId: product.id,
-                quantity: quantity,
-                deliveryRegion,
-                logisticsPartner,
-                paymentMethod,
-                deliveryCost: calculateDeliveryCost()
-            });
-
-            router.push('/orders?success=true');
-        } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to place order.');
-            setIsSubmitting(false);
-        }
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
     };
+  }, [canQuote, productId, quantity, logisticsPartner, deliveryRegion]);
 
-    if (isLoading) return <div className="p-24 text-center">Loading Secure Checkout...</div>;
-    if (!product) return <div className="p-24 text-center text-red">{error}</div>;
-
-    const subtotal = product.price * quantity;
-    const deliveryCost = calculateDeliveryCost();
-    const platformFee = subtotal * 0.02; // 2% Escrow fee
-    const grandTotal = subtotal + deliveryCost + platformFee;
-
+  if (isLoading) {
     return (
-        <div className="animate-fade-in mx-auto w-full max-w-6xl p-8 min-h-[80vh]">
-            <div className="mb-8">
-                <h1 className="heading-2 d-flex items-center gap-3">
-                    <ShieldCheck color="#10b981" /> Secure Escrow Checkout
-                </h1>
-                <p className="text-muted mt-2">Your funds are held securely until delivery is confirmed.</p>
+      <div className="ck-page">
+        <div className="ck-card" style={{ padding: '4rem 2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+          Loading Secure Checkout...
+        </div>
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div className="ck-page">
+        <div className="ck-card" style={{ padding: '3rem 2rem', textAlign: 'center' }}>
+          <AlertCircle size={36} color="#f87171" style={{ margin: '0 auto 0.75rem' }} />
+          <h2 style={{ margin: '0 0 0.5rem', color: 'var(--text-main)' }}>Product unavailable</h2>
+          <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
+            {error || 'We could not load this listing for checkout.'}
+          </p>
+          <Link href="/marketplace" className="btn-primary">
+            Back to Marketplace
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const minQty = product.minOrderQuantity || 1;
+  const maxQty = Math.max(0, product.availableQuantity || 0);
+  const isSoldOut = Boolean(product.isSoldOut || maxQty <= 0 || maxQty < minQty);
+
+  const clampQuantity = (next: number) => {
+    if (maxQty <= 0) return minQty;
+    return Math.min(maxQty, Math.max(minQty, next));
+  };
+
+  const presetQuantities = Array.from(
+    new Set([minQty, minQty + 5, minQty + 10, maxQty].filter((q) => q >= minQty && q <= maxQty))
+  ).slice(0, 4);
+
+  const sameRegion =
+    Boolean(deliveryRegion) &&
+    product.region.trim().toLowerCase() === deliveryRegion.trim().toLowerCase();
+
+  const activeQuote = canQuote ? quote : null;
+  const activeQuoteError = canQuote ? quoteError : '';
+
+  const quantityValid = !isSoldOut && quantity >= minQty && quantity <= maxQty;
+  const deliveryValid = Boolean(deliveryRegion && logisticsPartner);
+  const paymentValid = Boolean(paymentMethod);
+  const canPlaceOrder =
+    !authLoading &&
+    isAuthenticated &&
+    user?.role === 'CUSTOMER' &&
+    quantityValid &&
+    deliveryValid &&
+    paymentValid &&
+    Boolean(activeQuote) &&
+    !isQuoting &&
+    !isSubmitting;
+
+  const subtotal = activeQuote?.subtotal ?? product.price * quantity;
+  const deliveryCost = activeQuote?.deliveryCost ?? 0;
+  const grandTotal = activeQuote?.totalPrice ?? subtotal;
+  const imageSrc = product.imageUrls?.[0]?.replace('https://res.cloudinary.com', '/media');
+
+  const handleCheckout = async () => {
+    if (!isAuthenticated) {
+      router.push('/login');
+      return;
+    }
+    if (user?.role !== 'CUSTOMER') {
+      setError('Only buyer accounts can place orders.');
+      return;
+    }
+    if (!deliveryRegion || !logisticsPartner || !paymentMethod) {
+      setError('Please complete quantity, delivery, and payment selections.');
+      return;
+    }
+    if (!activeQuote) {
+      setError(activeQuoteError || 'Waiting for the delivery quote. Please try again.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError('');
+    setNeedsWalletTopUp(false);
+
+    try {
+      await api.post('/orders', {
+        productId,
+        quantity,
+        deliveryRegion,
+        logisticsPartner,
+        paymentMethod,
+        ...(isRecurring ? { isRecurring: true, recurringInterval } : {}),
+      });
+      router.push('/orders?success=true');
+    } catch (err: unknown) {
+      const resp = (err as { response?: { status?: number; data?: { error?: string; code?: string } } })?.response;
+      const apiError = resp?.data?.error;
+      const code = resp?.data?.code;
+      setNeedsWalletTopUp(resp?.status === 402 || code === 'INSUFFICIENT_FUNDS' || code === 'WALLET_MISSING');
+      setError(apiError || 'Failed to place order.');
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="ck-page animate-fade-in">
+      <Link href={`/products/${product.id}`} className="ck-breadcrumb">
+        <ArrowLeft size={16} /> Back to {product.name}
+      </Link>
+
+      {/* Header + Progress */}
+      <div className="ck-header">
+        <div className="ck-title-wrap">
+          <h1 className="ck-title">
+            <ShieldCheck size={28} color="#10b981" />
+            Secure Checkout
+          </h1>
+          <p className="ck-subtitle">
+            Wholesale order with server-verified delivery pricing. Escrow protection applies only when paying from your FarmLink wallet.
+          </p>
+        </div>
+
+        <div className="ck-steps" aria-label="Checkout progress">
+          <span className={`ck-step-pill ${quantityValid ? 'done' : 'active'}`}>
+            1. Quantity
+          </span>
+          <span className={`ck-step-pill ${deliveryValid ? 'done' : 'active'}`}>
+            2. Delivery
+          </span>
+          <span className={`ck-step-pill ${paymentValid ? 'done' : 'active'}`}>
+            3. Payment
+          </span>
+        </div>
+      </div>
+
+      {/* Notices */}
+      {!authLoading && !isAuthenticated && (
+        <div className="ck-alert warn">
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Lock size={16} />
+            Sign in with a buyer account to authorize payment and place this order.
+          </span>
+          <Link href="/login" className="btn-primary" style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
+            Sign In
+          </Link>
+        </div>
+      )}
+
+      {!authLoading && isAuthenticated && user?.role !== 'CUSTOMER' && (
+        <div className="ck-alert warn">
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <AlertCircle size={16} />
+            You are signed in as <strong>{user?.role}</strong>. Switch to a buyer account to place orders.
+          </span>
+        </div>
+      )}
+
+      {isSoldOut && (
+        <div className="ck-alert error">
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <AlertCircle size={16} />
+            This listing does not have enough available stock to fulfill the minimum order ({minQty} MT).
+          </span>
+          <Link href="/marketplace" style={{ color: '#fff', textDecoration: 'underline', fontWeight: 600 }}>
+            Browse alternatives
+          </Link>
+        </div>
+      )}
+
+      {error && (
+        <div className="ck-alert error">
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <AlertCircle size={16} />
+            {error}
+          </span>
+          {needsWalletTopUp && (
+            <Link href="/wallet" className="btn-primary" style={{ padding: '7px 14px', fontSize: '0.82rem', flexShrink: 0 }}>
+              Load Wallet Funds
+            </Link>
+          )}
+        </div>
+      )}
+
+      <div className="ck-layout">
+        {/* LEFT COLUMN */}
+        <div className="ck-main">
+          {/* Step 1: Produce & Quantity */}
+          <section className="ck-card">
+            <div className="ck-card-head">
+              <h2 className="ck-card-title">
+                <span className="ck-step-num">1</span>
+                <Package size={18} color="var(--primary-color)" />
+                Order Quantity &amp; Supply Terms
+              </h2>
+              <span className="ck-tag green">{maxQty} MT available</span>
             </div>
 
-            {error && (
-                <div className="p-4 rounded-lg d-flex items-center gap-2 mb-8" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', borderLeft: '3px solid #ef4444', color: '#f87171' }}>
-                    <AlertCircle size={18} /> {error}
+            <div className="ck-product-row">
+              <div className="ck-product-info">
+                <div className="ck-thumb">
+                  {imageSrc ? (
+                    <img src={imageSrc} alt={product.name} />
+                  ) : (
+                    <span style={{ fontSize: '2rem' }}>{getCategoryIcon(product.category)}</span>
+                  )}
                 </div>
+                <div className="ck-product-meta">
+                  <h3 className="ck-product-name">{product.name}</h3>
+                  <div className="ck-tags">
+                    {product.category && (
+                      <span className="ck-tag">
+                        {getCategoryIcon(product.category)} {formatCategory(product.category)}
+                      </span>
+                    )}
+                    {product.qualityGrade && <span className="ck-tag">{product.qualityGrade}</span>}
+                    {product.isOrganic && <span className="ck-tag green">Organic</span>}
+                    <span className="ck-tag">
+                      <MapPin size={11} /> {product.region}
+                    </span>
+                  </div>
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    <strong style={{ color: 'var(--text-main)' }}>
+                      GHS {product.price.toLocaleString()}
+                    </strong>{' '}
+                    / MT · Min order {minQty} MT
+                    {product.farmer?.name ? ` · ${product.farmer.name}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="ck-qty-control">
+                <label htmlFor="quantity-input" className="ck-field-label" style={{ marginBottom: 0 }}>
+                  Quantity (MT)
+                </label>
+                <div className="ck-stepper">
+                  <button
+                    type="button"
+                    className="ck-stepper-btn"
+                    onClick={() => setQuantity((q) => clampQuantity(q - 1))}
+                    disabled={isSoldOut || quantity <= minQty}
+                    aria-label="Decrease quantity"
+                  >
+                    −
+                  </button>
+                  <input
+                    id="quantity-input"
+                    type="number"
+                    className="ck-stepper-input"
+                    min={minQty}
+                    max={maxQty || minQty}
+                    disabled={isSoldOut}
+                    value={quantity}
+                    onChange={(e) => {
+                      const val = Number.parseInt(e.target.value, 10);
+                      setQuantity(Number.isNaN(val) ? minQty : clampQuantity(val));
+                    }}
+                    title="Order Quantity"
+                  />
+                  <button
+                    type="button"
+                    className="ck-stepper-btn"
+                    onClick={() => setQuantity((q) => clampQuantity(q + 1))}
+                    disabled={isSoldOut || quantity >= maxQty}
+                    aria-label="Increase quantity"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {presetQuantities.length > 1 && (
+              <div className="ck-presets">
+                {presetQuantities.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`ck-preset-btn ${quantity === preset ? 'active' : ''}`}
+                    onClick={() => setQuantity(preset)}
+                  >
+                    {preset === minQty ? `Min (${preset} MT)` : preset === maxQty ? `Max (${preset} MT)` : `${preset} MT`}
+                  </button>
+                ))}
+              </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-8 items-start">
-
-                {/* ⬅️ LEFT COLUMN: Forms */}
-                <div className="d-flex flex-col gap-8">
-
-                    {/* 1. Item Selection */}
-                    <div className="glass-card p-8">
-                        <h3 className="heading-2 text-xl d-flex items-center gap-2 mb-6">
-                            <Package size={20} color="var(--primary-color)" /> 1. Order Quantity
-                        </h3>
-
-                        <div className="d-flex items-center justify-between p-4 rounded-xl border" style={{ backgroundColor: 'rgba(255,255,255,0.02)', borderColor: 'rgba(255,255,255,0.05)' }}>
-                            <div className="d-flex gap-4 items-center">
-                                <div className="w-[60px] h-[60px] rounded-lg overflow-hidden bg-dark d-flex items-center justify-center">
-                                    {product.imageUrls && product.imageUrls.length > 0 ? (
-                                        <img src={product.imageUrls[0]} alt={product.name} className="w-full h-full object-cover" />
-                                    ) : (
-                                        <Leaf size={24} color="var(--primary-color)" />
-                                    )}
-                                </div>
-                                <div>
-                                    <h4 className="font-bold text-main">{product.name}</h4>
-                                    <p className="text-sm text-muted">{product.price.toLocaleString()} GHS / MT</p>
-                                </div>
-                            </div>
-
-                            <div className="d-flex items-center gap-4">
-                                <div className="d-flex flex-col items-end">
-                                    <label htmlFor="quantity-input" className="text-xs text-muted uppercase mb-1">Quantity (MT)</label>
-                                    <input
-                                        id="quantity-input"
-                                        type="number"
-                                        className="input-field w-[100px] text-center"
-                                        min={product.minOrderQuantity || 1}
-                                        max={product.availableQuantity}
-                                        value={quantity}
-                                        onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
-                                        title="Order Quantity"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* 2. Logistics Details */}
-                    <div className="glass-card p-8">
-                        <h3 className="heading-2 text-xl d-flex items-center gap-2 mb-6">
-                            <Truck size={20} color="#3b82f6" /> 2. Delivery & Logistics
-                        </h3>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                            <div>
-                                <label htmlFor="delivery-region" className="block text-sm text-muted font-bold mb-2">Destination Region</label>
-                                <select 
-                                    id="delivery-region"
-                                    className="input-field w-full" 
-                                    value={deliveryRegion} 
-                                    onChange={(e) => setDeliveryRegion(e.target.value)}
-                                    title="Destination Region Selection"
-                                >
-                                    <option value="" disabled>Select region...</option>
-                                    {['Greater Accra', 'Ashanti Region', 'Northern Region', 'Volta Region', 'Brong Ahafo Region', 'Bono Region'].map(r => (
-                                        <option key={r} value={r}>{r}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label htmlFor="logistics-partner" className="block text-sm text-muted font-bold mb-2">Logistics Partner</label>
-                                <select 
-                                    id="logistics-partner"
-                                    className="input-field w-full" 
-                                    value={logisticsPartner} 
-                                    onChange={(e) => setLogisticsPartner(e.target.value)}
-                                    title="Logistics Partner Selection"
-                                >
-                                    <option value="" disabled>Select fleet...</option>
-                                    <option value="FarmLink Fleet">FarmLink Cold-Chain Fleet</option>
-                                    <option value="Third-Party Transporter">Standard Third-Party</option>
-                                    <option value="Self-Pickup">Self-Pickup (No Delivery)</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        {logisticsPartner === 'FarmLink Fleet' && (
-                            <div className="mt-4 p-3 rounded-lg border-l-4" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', borderColor: '#3b82f6', fontSize: '0.85rem', color: '#93c5fd' }}>
-                                <strong>FarmLink Fleet Selected:</strong> Includes real-time GPS tracking and temperature monitoring guarantees.
-                            </div>
-                        )}
-                    </div>
-
-                    {/* 3. Payment Method */}
-                    <div className="glass-card p-8">
-                        <h3 className="heading-2 text-xl d-flex items-center gap-2 mb-6">
-                            <CreditCard size={20} color="#8b5cf6" /> 3. Payment Method
-                        </h3>
-
-                        <div className="grid grid-auto-fit gap-4">
-                            {[
-                                { id: 'ESCROW_BANK', title: 'Escrow Bank Transfer', desc: 'Secure B2B wire with 2% fee.' },
-                                { id: 'MOMO_PAY', title: 'Mobile Money (MoMo)', desc: 'Instant for orders under 50k GHS.' },
-                            ].map(method => (
-                                <button
-                                    key={method.id}
-                                    type="button"
-                                    onClick={() => setPaymentMethod(method.id)}
-                                    className="p-6 rounded-xl cursor-pointer transition-all border d-flex flex-col items-center"
-                                    style={{
-                                        backgroundColor: paymentMethod === method.id ? 'rgba(139, 92, 246, 0.1)' : 'rgba(255,255,255,0.02)',
-                                        borderColor: paymentMethod === method.id ? '#8b5cf6' : 'rgba(255,255,255,0.1)',
-                                    }}
-                                    title={`Select ${method.title}`}
-                                >
-                                    <h4 className="font-bold mb-2" style={{ color: paymentMethod === method.id ? '#c4b5fd' : 'var(--text-main)' }}>{method.title}</h4>
-                                    <p className="text-xs text-muted">{method.desc}</p>
-                                    {paymentMethod === method.id && <CheckCircle2 size={24} color="#8b5cf6" className="mt-4" />}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                </div>
-
-                {/* ➡️ RIGHT COLUMN: Order Summary Box */}
-                <div className="glass-card p-8 sticky top-24" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-                    <h3 className="heading-2 text-xl mb-6">Order Summary</h3>
-
-                    <div className="d-flex flex-col gap-4 mb-8 pb-4 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-                        <div className="d-flex justify-between text-sm text-muted">
-                            <span>Commodity Value ({quantity} MT)</span>
-                            <span className="font-bold text-main">GHS {subtotal.toLocaleString()}</span>
-                        </div>
-                        <div className="d-flex justify-between text-sm text-muted">
-                            <span>Logistics Estimate</span>
-                            <span className="font-bold text-main">GHS {deliveryCost.toLocaleString()}</span>
-                        </div>
-                        <div className="d-flex justify-between text-sm text-muted">
-                            <span>Escrow Protection Fee (2%)</span>
-                            <span className="font-bold text-main">GHS {platformFee.toLocaleString()}</span>
-                        </div>
-                    </div>
-
-                    <div className="d-flex justify-between items-end mb-8">
-                        <span className="font-bold text-main">Total</span>
-                        <span className="font-extrabold text-primary leading-none" style={{ fontSize: '2rem' }}>
-                            GHS {grandTotal.toLocaleString()}
-                        </span>
-                    </div>
-
+            {/* Recurring Order Toggle */}
+            <div className="ck-recurring-box">
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', fontSize: '0.88rem', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={isRecurring}
+                  onChange={(e) => setIsRecurring(e.target.checked)}
+                  style={{ accentColor: 'var(--primary-color)', width: 16, height: 16 }}
+                />
+                <Repeat size={15} color="var(--primary-color)" />
+                Schedule as recurring supply order
+              </label>
+              {isRecurring && (
+                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  {(['WEEKLY', 'MONTHLY'] as const).map((interval) => (
                     <button
-                        className="btn-primary w-full p-4 text-lg d-flex justify-center items-center gap-2"
-                        onClick={handleCheckout}
-                        disabled={isSubmitting}
-                        style={{ boxShadow: '0 4px 20px rgba(16, 185, 129, 0.4)' }}
-                        title="Authorize Payment"
+                      key={interval}
+                      type="button"
+                      className={`ck-preset-btn ${recurringInterval === interval ? 'active' : ''}`}
+                      onClick={() => setRecurringInterval(interval)}
                     >
-                        {isSubmitting ? 'Securing Transaction...' : <><ShieldCheck size={20} /> Authorize Payment</>}
+                      {interval === 'WEEKLY' ? 'Weekly' : 'Monthly'}
                     </button>
-
-                    <p className="text-center text-xs text-muted mt-4 d-flex items-center justify-center gap-1">
-                        <ShieldCheck size={12} /> Protected by FarmLink Trust Guarantee
-                    </p>
+                  ))}
                 </div>
-
+              )}
             </div>
+          </section>
+
+          {/* Step 2: Delivery & Logistics */}
+          <section className="ck-card">
+            <div className="ck-card-head">
+              <h2 className="ck-card-title">
+                <span className="ck-step-num">2</span>
+                <Truck size={18} color="#3b82f6" />
+                Delivery &amp; Logistics
+              </h2>
+            </div>
+
+            <div>
+              <label htmlFor="delivery-region" className="ck-field-label">
+                Destination Region
+              </label>
+              <select
+                id="delivery-region"
+                className="input-field"
+                value={deliveryRegion}
+                onChange={(e) => setDeliveryRegion(e.target.value)}
+                title="Destination Region Selection"
+              >
+                <option value="" disabled>
+                  Select destination region...
+                </option>
+                {GHANA_REGIONS.map((region) => (
+                  <option key={region} value={region}>
+                    {region}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {deliveryRegion && (
+              <div className="ck-route-banner">
+                <MapPin size={15} />
+                <span>
+                  Route: <strong>{product.region}</strong>
+                </span>
+                <ArrowRight size={14} />
+                <span>
+                  <strong>{deliveryRegion}</strong>
+                </span>
+                <span className="ck-tag" style={{ marginLeft: 'auto', background: 'rgba(59,130,246,0.2)', color: '#dbeafe' }}>
+                  {sameRegion ? 'Same-Region Dispatch' : 'Inter-Regional Freight'}
+                </span>
+              </div>
+            )}
+
+            <div style={{ marginTop: '1.25rem' }}>
+              <span className="ck-field-label">Choose Logistics Partner</span>
+              <div className="ck-option-grid">
+                {LOGISTICS_OPTIONS.map((option) => {
+                  const selected = logisticsPartner === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setLogisticsPartner(option.value)}
+                      className={`ck-option-card ${selected ? 'selected' : ''}`}
+                    >
+                      <div className="ck-option-top">
+                        <span>{option.title}</span>
+                        {selected && <CheckCircle2 size={17} color="#10b981" />}
+                      </div>
+                      <p className="ck-option-desc">{option.desc}</p>
+                      <span className="ck-option-rate">{option.rateLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {activeQuoteError && (
+              <div className="ck-alert error" style={{ marginTop: '1rem', marginBottom: 0 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <AlertCircle size={15} />
+                  {activeQuoteError}
+                </span>
+              </div>
+            )}
+          </section>
+
+          {/* Step 3: Payment Method */}
+          <section className="ck-card">
+            <div className="ck-card-head">
+              <h2 className="ck-card-title">
+                <span className="ck-step-num">3</span>
+                <CreditCard size={18} color="#a78bfa" />
+                Payment &amp; Escrow Method
+              </h2>
+            </div>
+
+            <div className="ck-option-grid">
+              {PAYMENT_OPTIONS.map((method) => {
+                const Icon = method.icon;
+                const selected = paymentMethod === method.id;
+                return (
+                  <button
+                    key={method.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(method.id)}
+                    className={`ck-option-card ${selected ? 'selected-purple' : ''}`}
+                    title={`Select ${method.title}`}
+                  >
+                    <div className="ck-option-top">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <Icon size={17} color={selected ? '#c4b5fd' : 'var(--text-muted)'} />
+                        {method.title}
+                      </span>
+                      {selected && <CheckCircle2 size={17} color="#a78bfa" />}
+                    </div>
+                    <p className="ck-option-desc">{method.desc}</p>
+                    <span className="ck-option-rate" style={{ color: '#c4b5fd' }}>
+                      {method.badge}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         </div>
-    );
+
+        {/* RIGHT COLUMN: Sticky Summary */}
+        <aside className="ck-summary">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <h2 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
+              Order Summary
+            </h2>
+            <span className="ck-tag green">
+              <Sparkles size={11} /> Live Quote
+            </span>
+          </div>
+
+          <div className="ck-summary-rows">
+            <div className="ck-summary-row">
+              <span>
+                Produce ({activeQuote?.quantity ?? quantity} MT × GHS {product.price.toLocaleString()})
+              </span>
+              <strong>GHS {subtotal.toLocaleString()}</strong>
+            </div>
+            <div className="ck-summary-row">
+              <span>Logistics ({logisticsPartner || 'Not selected'})</span>
+              <strong>
+                {!deliveryValid
+                  ? 'Select options'
+                  : isQuoting
+                    ? 'Calculating...'
+                    : `GHS ${deliveryCost.toLocaleString()}`}
+              </strong>
+            </div>
+            {isRecurring && (
+              <div className="ck-summary-row">
+                <span>Schedule</span>
+                <strong>{recurringInterval === 'WEEKLY' ? 'Weekly' : 'Monthly'}</strong>
+              </div>
+            )}
+            <div className="ck-summary-row">
+              <span>Payment Protection</span>
+              <strong style={{ color: paymentMethod === 'ESCROW' ? '#6ee7b7' : 'var(--text-muted)' }}>
+                {paymentMethod === 'ESCROW' ? 'Escrow Protected' : 'Offline — No FarmLink Hold'}
+              </strong>
+            </div>
+          </div>
+
+          <div className="ck-total-row">
+            <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>Total Due</span>
+            <span className="ck-total-val">GHS {grandTotal.toLocaleString()}</span>
+          </div>
+
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ width: '100%', padding: '0.95rem 1.25rem', gap: '0.5rem', fontSize: '1rem' }}
+            onClick={handleCheckout}
+            disabled={!canPlaceOrder}
+            title={paymentMethod === 'ESCROW' ? 'Place Escrow Order' : 'Place Order'}
+          >
+            <ShieldCheck size={19} />
+            {isSubmitting
+              ? 'Securing Transaction...'
+              : !isAuthenticated
+                ? 'Sign in to Checkout'
+                : 'Authorize & Place Order'}
+          </button>
+
+          {!paymentValid && isAuthenticated && user?.role === 'CUSTOMER' && (
+            <p style={{ marginTop: '0.65rem', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Select a payment method in Step 3 to place your order.
+            </p>
+          )}
+
+          <div className="ck-trust-list">
+            <div className="ck-trust-item">
+              <ShieldCheck size={14} color={paymentMethod === 'ESCROW' ? '#10b981' : 'var(--text-muted)'} />
+              {paymentMethod === 'ESCROW'
+                ? 'Funds stay in escrow until you confirm delivery.'
+                : 'Payment handled directly with farmer — FarmLink does not hold funds.'}
+            </div>
+            <div className="ck-trust-item">
+              <Truck size={14} color="#3b82f6" />
+              Driver-reported location updates on the Orders page.
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+export default function CheckoutPage({ params }: { params: Promise<{ productId: string }> }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="ck-page">
+          <div className="ck-card" style={{ padding: '4rem 2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading Secure Checkout...
+          </div>
+        </div>
+      }
+    >
+      <CheckoutContent params={params} />
+    </Suspense>
+  );
 }

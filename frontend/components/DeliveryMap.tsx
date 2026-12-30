@@ -33,14 +33,19 @@ function ChangeView({ center, zoom }: { center: [number, number], zoom: number }
 }
 
 export default function DeliveryMap({
-    pickupCoords = [5.6037, -0.1870], // Default Accra
+    pickupCoords,
     dropoffCoords,
     currentLocation,
     zoom = 13
 }: DeliveryMapProps) {
 
+    // Fallback view only (central Ghana). No marker is drawn unless real
+    // coordinates arrive — the old `= [5.6037, -0.1870]` default meant a
+    // "Pickup Point" pin appeared in Accra even when the route had none.
+    const FALLBACK_CENTER: [number, number] = [5.6037, -0.1870];
+
     // Auto-center on current location if available, otherwise pickup
-    const center: [number, number] = currentLocation || pickupCoords;
+    const center: [number, number] = currentLocation || pickupCoords || dropoffCoords || FALLBACK_CENTER;
 
     return (
         <MapContainer

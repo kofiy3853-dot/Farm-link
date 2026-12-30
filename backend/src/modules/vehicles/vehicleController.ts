@@ -1,99 +1,80 @@
-import type { Request, Response } from "express";
-import { prisma } from "../../config/prisma.js";
+import type { Request, Response } from 'express';
+import { prisma } from '../../config/prisma.js';
+import { asyncHandler, forbidden, notFound } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
 
 export class VehicleController {
-    // 1. Create a new vehicle
-    static async createVehicle(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const ownerId = req.user.id;
-            const { licensePlate, vehicleType, capacityMT, isColdStorage, insuranceExpiry } = req.body;
+    static createVehicle = asyncHandler(async (req: Request, res: Response) => {
+        const ownerId = currentUser(req).id;
+        const { licensePlate, vehicleType, capacityMT, isColdStorage, insuranceExpiry } = req.body as {
+            licensePlate: string;
+            vehicleType: string;
+            capacityMT: number;
+            isColdStorage?: boolean;
+            insuranceExpiry?: Date;
+        };
 
-            const vehicle = await prisma.vehicle.create({
-                data: {
-                    ownerId,
-                    licensePlate,
-                    vehicleType,
-                    capacityMT: parseFloat(capacityMT),
-                    isColdStorage,
-                    ...(insuranceExpiry && { insuranceExpiry: new Date(insuranceExpiry) })
-                }
-            });
+        const vehicle = await prisma.vehicle.create({
+            data: {
+                ownerId,
+                licensePlate: licensePlate.toUpperCase(),
+                vehicleType,
+                capacityMT,
+                ...(isColdStorage !== undefined ? { isColdStorage } : {}),
+                ...(insuranceExpiry ? { insuranceExpiry } : {}),
+            },
+        });
 
-            res.status(201).json(vehicle);
-        } catch (error: any) {
-            // Handle unique constraint on licensePlate
-            if (error.code === 'P2002') {
-                return res.status(400).json({ error: "License plate already registered." });
-            }
-            res.status(500).json({ error: error.message });
-        }
-    }
+        res.status(201).json(vehicle);
+    });
 
-    // 2. Get my vehicles
-    static async getMyVehicles(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const ownerId = req.user.id;
+    static getMyVehicles = asyncHandler(async (req: Request, res: Response) => {
+        const vehicles = await prisma.vehicle.findMany({
+            where: { ownerId: currentUser(req).id },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+        });
+        res.json(vehicles);
+    });
 
-            const vehicles = await prisma.vehicle.findMany({
-                where: { ownerId },
-                orderBy: { createdAt: 'desc' }
-            });
+    static updateVehicle = asyncHandler(async (req: Request, res: Response) => {
+        const ownerId = currentUser(req).id;
+        const id = req.params.id as string;
+        const { vehicleType, capacityMT, isColdStorage, insuranceExpiry, status } = req.body as {
+            vehicleType?: string;
+            capacityMT?: number;
+            isColdStorage?: boolean;
+            insuranceExpiry?: Date;
+            status?: 'AVAILABLE' | 'IN_TRANSIT' | 'MAINTENANCE';
+        };
 
-            res.json(vehicles);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        const existing = await prisma.vehicle.findUnique({ where: { id } });
+        if (!existing) throw notFound('Vehicle not found');
+        if (existing.ownerId !== ownerId) throw forbidden('You do not own this vehicle');
 
-    // 3. Update vehicle
-    static async updateVehicle(req: Request<{ id: string }>, res: Response) {
-        try {
-            // @ts-ignore
-            const ownerId = req.user.id;
-            const { id } = req.params;
-            const { vehicleType, capacityMT, isColdStorage, insuranceExpiry, status } = req.body;
+        const vehicle = await prisma.vehicle.update({
+            where: { id },
+            data: {
+                ...(vehicleType !== undefined ? { vehicleType } : {}),
+                ...(capacityMT !== undefined ? { capacityMT } : {}),
+                ...(isColdStorage !== undefined ? { isColdStorage } : {}),
+                ...(insuranceExpiry ? { insuranceExpiry } : {}),
+                ...(status !== undefined ? { status } : {}),
+            },
+        });
 
-            const existing = await prisma.vehicle.findUnique({ where: { id } });
-            if (!existing || existing.ownerId !== ownerId) {
-                return res.status(404).json({ error: "Vehicle not found" });
-            }
+        res.json(vehicle);
+    });
 
-            const vehicle = await prisma.vehicle.update({
-                where: { id },
-                data: {
-                    ...(vehicleType && { vehicleType }),
-                    ...(capacityMT !== undefined && { capacityMT: parseFloat(capacityMT) }),
-                    ...(isColdStorage !== undefined && { isColdStorage }),
-                    ...(insuranceExpiry && { insuranceExpiry: new Date(insuranceExpiry) }),
-                    ...(status && { status })
-                }
-            });
+    static deleteVehicle = asyncHandler(async (req: Request, res: Response) => {
+        const ownerId = currentUser(req).id;
+        const id = req.params.id as string;
 
-            res.json(vehicle);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        const existing = await prisma.vehicle.findUnique({ where: { id } });
+        if (!existing) throw notFound('Vehicle not found');
+        if (existing.ownerId !== ownerId) throw forbidden('You do not own this vehicle');
 
-    // 4. Delete vehicle
-    static async deleteVehicle(req: Request<{ id: string }>, res: Response) {
-        try {
-            // @ts-ignore
-            const ownerId = req.user.id;
-            const { id } = req.params;
-
-            const existing = await prisma.vehicle.findUnique({ where: { id } });
-            if (!existing || existing.ownerId !== ownerId) {
-                return res.status(404).json({ error: "Vehicle not found" });
-            }
-
-            await prisma.vehicle.delete({ where: { id } });
-
-            res.json({ message: "Vehicle deleted successfully" });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        await prisma.vehicle.delete({ where: { id } });
+        res.json({ message: 'Vehicle deleted successfully' });
+    });
 }

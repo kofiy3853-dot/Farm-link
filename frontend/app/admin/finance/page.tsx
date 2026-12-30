@@ -2,16 +2,25 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CreditCard, DollarSign, Wallet, TrendingUp} from 'lucide-react';
+import { CreditCard, Coins, Wallet, TrendingUp} from 'lucide-react';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 
 export default function AdminFinancePage() {
     const [financeData, setFinanceData] = useState<any>(null);
     const [isLoading, setIsLoading] = useState(true);
+    // Commission rate comes from the admin settings — the page used to hardcode
+    // "5%" in three places, which becomes a lie the moment the fee is changed.
+    const [platformFee, setPlatformFee] = useState<number>(5);
 
     useEffect(() => {
         fetchFinanceData();
+        api.get('/admin/settings')
+            .then(res => {
+                const fee = Number(res.data?.platformFee);
+                if (Number.isFinite(fee) && fee >= 0) setPlatformFee(fee);
+            })
+            .catch(() => { /* keep the default label if settings are unavailable */ });
     }, []);
 
     const fetchFinanceData = async () => {
@@ -57,17 +66,17 @@ export default function AdminFinancePage() {
                     </div>
                     <div>
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Total Platform Volume</p>
-                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>${stats.totalPlatformVolume.toFixed(2)}</h3>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>GH₵ {stats.totalPlatformVolume.toFixed(2)}</h3>
                     </div>
                 </div>
 
                 <div className="glass-card" style={{ padding: '2rem', display: 'flex', alignItems: 'center', gap: '1.5rem', borderLeft: '4px solid var(--primary-color)' }}>
                     <div style={{ padding: '1rem', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '12px', color: 'var(--primary-color)' }}>
-                        <DollarSign size={28} />
+                        <Coins size={28} />
                     </div>
                     <div>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Platform Earnings (5%)</p>
-                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>${stats.totalCommission.toFixed(2)}</h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Platform Earnings ({platformFee}%)</p>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>GH₵ {stats.totalCommission.toFixed(2)}</h3>
                     </div>
                 </div>
 
@@ -77,7 +86,7 @@ export default function AdminFinancePage() {
                     </div>
                     <div>
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Farmer Earnings</p>
-                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>${stats.farmerEarnings.toFixed(2)}</h3>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>GH₵ {stats.farmerEarnings.toFixed(2)}</h3>
                     </div>
                 </div>
             </div>
@@ -96,7 +105,7 @@ export default function AdminFinancePage() {
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Buyer</th>
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Seller</th>
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem' }}>Amount</th>
-                                <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem', textAlign: 'right' }}>Platform Fee (5%)</th>
+                                <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem', textAlign: 'right' }}>Platform Fee ({platformFee}%)</th>
                                 <th style={{ padding: '1rem', color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.875rem', textAlign: 'center' }}>Status</th>
                             </tr>
                         </thead>
@@ -119,10 +128,10 @@ export default function AdminFinancePage() {
                                         {tx.product?.farmer?.name || 'Unknown'}
                                     </td>
                                     <td style={{ padding: '1rem', color: 'var(--text-main)', fontWeight: 700 }}>
-                                        ${tx.totalprice.toFixed(2)}
+                                        GH₵ {tx.totalprice.toFixed(2)}
                                     </td>
                                     <td style={{ padding: '1rem', color: 'var(--primary-color)', fontWeight: 600, textAlign: 'right' }}>
-                                        + ${(tx.totalprice * 0.05).toFixed(2)}
+                                        + GH₵ {(tx.totalprice * (platformFee / 100)).toFixed(2)}
                                     </td>
                                     <td style={{ padding: '1rem', textAlign: 'center' }}>
                                         <span style={{
@@ -141,7 +150,7 @@ export default function AdminFinancePage() {
                             ))}
                             {recentTransactions.length === 0 && (
                                 <tr>
-                                    <td colSpan={7} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                    <td colSpan={8} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                                         No transactions found.
                                     </td>
                                 </tr>

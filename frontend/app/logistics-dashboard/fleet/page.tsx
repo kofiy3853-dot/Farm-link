@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable react/no-unescaped-entities */
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Truck, Plus, CheckCircle, Anchor, Trash2 } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Truck, Plus, CheckCircle, Anchor, Trash2, X, Snowflake } from 'lucide-react';
 import api from '@/lib/api';
 import toast, { Toaster } from 'react-hot-toast';
+import { VEHICLE_TYPES } from '@/lib/vehicleTypes';
 
 interface Vehicle {
     id: string;
@@ -21,281 +21,292 @@ export default function FleetManagementPage() {
     const [vehicles, setVehicles] = useState<Vehicle[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [busyVehicleId, setBusyVehicleId] = useState<string | null>(null);
 
-    // Form State
     const [licensePlate, setLicensePlate] = useState('');
-    const [vehicleType, setVehicleType] = useState('Pickup');
+    const [vehicleType, setVehicleType] = useState<string>(VEHICLE_TYPES[2]);
     const [capacityMT, setCapacityMT] = useState('');
     const [isColdStorage, setIsColdStorage] = useState(false);
+    const [insuranceExpiry, setInsuranceExpiry] = useState('');
 
-    useEffect(() => {
-        fetchVehicles();
-    }, []);
-
-    const fetchVehicles = async () => {
+    const fetchVehicles = useCallback(async () => {
         try {
             const res = await api.get('/vehicles/me');
-            setVehicles(res.data);
+            setVehicles(Array.isArray(res.data) ? res.data : []);
         } catch {
-            toast.error("Failed to load fleet data");
+            toast.error('Failed to load fleet data');
         } finally {
             setIsLoading(false);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        let alive = true;
+        api.get('/vehicles/me')
+            .then((res) => {
+                if (alive) setVehicles(Array.isArray(res.data) ? res.data : []);
+            })
+            .catch(() => {
+                if (alive) toast.error('Failed to load fleet data');
+            })
+            .finally(() => {
+                if (alive) setIsLoading(false);
+            });
+        return () => { alive = false; };
+    }, []);
 
     const handleAddVehicle = async (e: React.FormEvent) => {
         e.preventDefault();
+        setIsSubmitting(true);
         try {
             await api.post('/vehicles', {
-                licensePlate: licensePlate.toUpperCase(),
+                licensePlate: licensePlate.trim().toUpperCase(),
                 vehicleType,
                 capacityMT: parseFloat(capacityMT),
-                isColdStorage
+                isColdStorage,
+                ...(insuranceExpiry ? { insuranceExpiry } : {}),
             });
-            toast.success("Vehicle added to fleet!");
+            toast.success('Vehicle added to fleet!');
             setIsAddModalOpen(false);
-
-            // Reset form
             setLicensePlate('');
-            setVehicleType('Pickup');
+            setVehicleType(VEHICLE_TYPES[2]);
             setCapacityMT('');
             setIsColdStorage(false);
-
-            fetchVehicles();
+            setInsuranceExpiry('');
+            await fetchVehicles();
         } catch (error: any) {
-            toast.error(error.response?.data?.error || "Failed to add vehicle");
+            toast.error(error.response?.data?.error || 'Failed to add vehicle');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
     const handleDelete = async (id: string) => {
-        if (!window.confirm("Are you sure you want to remove this vehicle from your fleet?")) return;
+        if (!window.confirm('Are you sure you want to remove this vehicle from your fleet?')) return;
+        setBusyVehicleId(id);
         try {
             await api.delete(`/vehicles/${id}`);
-            toast.success("Vehicle removed");
-            fetchVehicles();
+            toast.success('Vehicle removed');
+            await fetchVehicles();
         } catch {
-            toast.error("Failed to delete vehicle");
+            toast.error('Failed to delete vehicle');
+        } finally {
+            setBusyVehicleId(null);
         }
     };
 
     const handleUpdateStatus = async (id: string, currentStatus: string) => {
+        if (currentStatus === 'IN_TRANSIT') {
+            toast.error('Vehicle is currently in transit on an active route.');
+            return;
+        }
         const nextStatus = currentStatus === 'AVAILABLE' ? 'MAINTENANCE' : 'AVAILABLE';
+        setBusyVehicleId(id);
         try {
             await api.put(`/vehicles/${id}`, { status: nextStatus });
-            toast.success(`Vehicle status updated to ${nextStatus}`);
-            fetchVehicles();
+            toast.success(`Vehicle status updated to ${nextStatus.replace('_', ' ')}`);
+            await fetchVehicles();
         } catch {
-            toast.error("Failed to update status");
+            toast.error('Failed to update status');
+        } finally {
+            setBusyVehicleId(null);
         }
     };
 
-    if (isLoading) return (
-        <div className="p-8 text-center">
-            <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
-        </div>
-    );
+    if (isLoading) {
+        return (
+            <div className="logistics-page" style={{ padding: '3rem', textAlign: 'center' }}>
+                <div style={{ width: 40, height: 40, border: '4px solid rgba(139,92,246,0.2)', borderTopColor: '#8b5cf6', borderRadius: '50%', margin: '0 auto' }} className="animate-spin" />
+                <p style={{ color: 'var(--text-muted)', marginTop: '1rem' }}>Loading fleet…</p>
+            </div>
+        );
+    }
 
     const totalCapacity = vehicles.reduce((sum, v) => sum + v.capacityMT, 0);
+    const availableCount = vehicles.filter((v) => v.status === 'AVAILABLE').length;
+
+    const statCards = [
+        { label: 'Total Vehicles', value: String(vehicles.length), icon: <Truck size={20} color="#60a5fa" />, bg: 'rgba(96,165,250,0.12)' },
+        { label: 'Available for Dispatch', value: String(availableCount), icon: <CheckCircle size={20} color="#10b981" />, bg: 'rgba(16,185,129,0.12)' },
+        { label: 'Total Capacity', value: `${totalCapacity.toFixed(1)} MT`, icon: <Anchor size={20} color="#a78bfa" />, bg: 'rgba(167,139,250,0.12)' },
+    ];
+
+    const statusStyle = (status: string) => {
+        if (status === 'AVAILABLE') return { bg: 'rgba(16,185,129,0.12)', color: '#10b981' };
+        if (status === 'IN_TRANSIT') return { bg: 'rgba(96,165,250,0.12)', color: '#60a5fa' };
+        return { bg: 'rgba(245,158,11,0.12)', color: '#f59e0b' };
+    };
 
     return (
-        <div className="max-w-6xl mx-auto animate-fade-in p-8">
+        <div className="logistics-page animate-fade-in">
             <Toaster position="top-right" />
 
-            <div className="d-flex justify-between items-end mb-8 flex-wrap gap-4">
+            <div className="logistics-header">
                 <div>
-                    <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Fleet & Vehicle Management</h1>
-                    <p className="text-muted mt-2">Manage your delivery vehicles, capacities, and availability statuses.</p>
+                    <p className="logistics-eyebrow">Logistics Dashboard</p>
+                    <h1 className="logistics-title">Fleet &amp; Vehicles</h1>
+                    <p className="logistics-subtitle">Manage your delivery vehicles, capacities, and availability.</p>
                 </div>
                 <button
+                    type="button"
                     onClick={() => setIsAddModalOpen(true)}
-                    className="btn-primary d-flex items-center gap-2"
-                    title="Add Vehicle"
+                    className="btn-primary"
+                    style={{ gap: '0.5rem', background: 'linear-gradient(135deg,#8b5cf6,#7c3aed)', boxShadow: '0 4px 14px rgba(139,92,246,0.25)' }}
                 >
-                    <Plus size={18} /> Add Vehicle
+                    <Plus size={16} /> Add Vehicle
                 </button>
             </div>
 
-            {/* Quick Stats */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                <div className="glass-card p-6 d-flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-600 d-flex items-center justify-center">
-                        <Truck size={24} />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem', marginBottom: '1.75rem' }}>
+                {statCards.map((card) => (
+                    <div key={card.label} className="glass-card" style={{ padding: '1.25rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{card.label}</span>
+                            <div style={{ width: 40, height: 40, borderRadius: 12, background: card.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{card.icon}</div>
+                        </div>
+                        <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.1 }}>{card.value}</div>
                     </div>
-                    <div>
-                        <p className="text-sm text-muted font-medium uppercase">Total Vehicles</p>
-                        <p className="text-2xl font-bold">{vehicles.length}</p>
-                    </div>
-                </div>
-                <div className="glass-card p-6 d-flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 d-flex items-center justify-center">
-                        <CheckCircle size={24} />
-                    </div>
-                    <div>
-                        <p className="text-sm text-muted font-medium uppercase">Available for Dispatch</p>
-                        <p className="text-2xl font-bold">{vehicles.filter(v => v.status === 'AVAILABLE').length}</p>
-                    </div>
-                </div>
-                <div className="glass-card p-6 d-flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-purple-100 text-purple-600 d-flex items-center justify-center">
-                        <Anchor size={24} />
-                    </div>
-                    <div>
-                        <p className="text-sm text-muted font-medium uppercase">Total Capacity</p>
-                        <p className="text-2xl font-bold">{totalCapacity.toFixed(1)} MT</p>
-                    </div>
-                </div>
+                ))}
             </div>
 
-            {/* Vehicle List */}
-            <div className="glass-card p-0 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-white-5">
-                            <tr>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">License Plate</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Type & Features</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Capacity</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Status</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300 text-right">Actions</th>
+            <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>Registered Vehicles</h2>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        {vehicles.length} vehicle{vehicles.length === 1 ? '' : 's'} · Click status pill to toggle maintenance
+                    </span>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 680 }}>
+                        <thead>
+                            <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
+                                {['License Plate', 'Type', 'Capacity', 'Insurance Expiry', 'Status', 'Actions'].map((h) => (
+                                    <th key={h} style={{ padding: '0.9rem 1rem', textAlign: h === 'Actions' ? 'right' : 'left', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
+                                ))}
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-white-5">
+                        <tbody>
                             {vehicles.length === 0 ? (
                                 <tr>
-                                    <td colSpan={5} className="p-12 text-center text-muted">
-                                        No vehicles in your fleet yet. Click "Add Vehicle" to register one.
+                                    <td colSpan={6} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                        <Truck size={34} style={{ margin: '0 auto 0.75rem', opacity: 0.35, display: 'block' }} />
+                                        No vehicles in your fleet yet. Add one to start receiving dispatches.
                                     </td>
                                 </tr>
-                            ) : (
-                                vehicles.map(vehicle => (
-                                    <tr key={vehicle.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                                        <td className="p-4 font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                                            {vehicle.licensePlate}
-                                        </td>
-                                        <td className="p-4">
-                                            <div className="d-flex items-center gap-2">
+                            ) : vehicles.map((vehicle) => {
+                                const st = statusStyle(vehicle.status);
+                                const busy = busyVehicleId === vehicle.id;
+                                return (
+                                    <tr key={vehicle.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                        <td style={{ padding: '1rem', fontWeight: 700, color: 'var(--text-main)', letterSpacing: '0.03em' }}>{vehicle.licensePlate}</td>
+                                        <td style={{ padding: '1rem', color: 'var(--text-main)' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                                 <span>{vehicle.vehicleType}</span>
                                                 {vehicle.isColdStorage && (
-                                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 uppercase">Cold</span>
+                                                    <span style={{ padding: '0.15rem 0.45rem', borderRadius: 6, fontSize: '0.65rem', fontWeight: 800, background: 'rgba(96,165,250,0.12)', color: '#60a5fa' }}>
+                                                        COLD
+                                                    </span>
                                                 )}
                                             </div>
                                         </td>
-                                        <td className="p-4 text-slate-600 dark:text-slate-300">
-                                            {vehicle.capacityMT} MT
+                                        <td style={{ padding: '1rem', color: 'var(--text-muted)' }}>{vehicle.capacityMT} MT</td>
+                                        <td style={{ padding: '1rem', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                                            {vehicle.insuranceExpiry ? new Date(vehicle.insuranceExpiry).toLocaleDateString() : '—'}
                                         </td>
-                                        <td className="p-4">
+                                        <td style={{ padding: '1rem' }}>
                                             <button
-                                                onClick={() => handleUpdateStatus(vehicle.id, vehicle.status)}
-                                                className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide transition-colors border-none cursor-pointer ${
-                                                    vehicle.status === 'AVAILABLE' ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' :
-                                                    vehicle.status === 'IN_TRANSIT' ? 'bg-blue-100 text-blue-700' :
-                                                    'bg-amber-100 text-amber-700 hover:bg-amber-200'
-                                                }`}
-                                                title={`Change status from ${vehicle.status}`}
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => void handleUpdateStatus(vehicle.id, vehicle.status)}
+                                                style={{
+                                                    padding: '0.3rem 0.7rem',
+                                                    borderRadius: 999,
+                                                    fontSize: '0.68rem',
+                                                    fontWeight: 800,
+                                                    border: 'none',
+                                                    cursor: vehicle.status === 'IN_TRANSIT' ? 'not-allowed' : 'pointer',
+                                                    background: st.bg,
+                                                    color: st.color,
+                                                    opacity: busy ? 0.6 : 1,
+                                                }}
+                                                title={vehicle.status === 'IN_TRANSIT' ? 'In transit on an active route' : `Change status from ${vehicle.status}`}
                                             >
                                                 {vehicle.status.replace('_', ' ')}
                                             </button>
                                         </td>
-                                        <td className="p-4 text-right">
+                                        <td style={{ padding: '1rem', textAlign: 'right' }}>
                                             <button
-                                                onClick={() => handleDelete(vehicle.id)}
-                                                className="p-2 text-slate-400 hover:text-red-500 transition-colors rounded-lg bg-transparent border-none cursor-pointer hover:bg-red-50 dark:hover:bg-red-500/10"
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => void handleDelete(vehicle.id)}
+                                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: busy ? 'not-allowed' : 'pointer', padding: '0.4rem', borderRadius: 8 }}
                                                 title="Remove Vehicle"
                                             >
-                                                <Trash2 size={18} />
+                                                <Trash2 size={17} />
                                             </button>
                                         </td>
                                     </tr>
-                                ))
-                            )}
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
             </div>
 
-            {/* Add Modal */}
             {isAddModalOpen && (
-                <div className="fixed inset-0 z-50 d-flex items-center justify-center bg-black-50 backdrop-blur-sm animate-fade-in p-4">
-                    <div className="glass-card w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-white-5 shadow-2xl p-8 relative">
-                        <button onClick={() => setIsAddModalOpen(false)} className="absolute top-4 right-4 bg-transparent border-none text-muted hover:text-white cursor-pointer text-2xl" title="Close Modal">×</button>
-                        <h2 className="text-2xl font-bold mb-6">Register Vehicle</h2>
-
-                        <form onSubmit={handleAddVehicle} className="d-flex flex-col gap-4">
-                            <div className="d-flex flex-col gap-2">
-                                <label htmlFor="license-plate" className="text-sm font-medium text-slate-700 dark:text-slate-300">License Plate</label>
-                                <input
-                                    id="license-plate"
-                                    type="text"
-                                    required
-                                    className="input-field uppercase"
-                                    placeholder="e.g. GR-1234-24"
-                                    value={licensePlate}
-                                    onChange={e => setLicensePlate(e.target.value)}
-                                    title="License Plate"
-                                />
+                <div
+                    style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)', padding: '1rem' }}
+                    onClick={(e) => { if (e.target === e.currentTarget && !isSubmitting) setIsAddModalOpen(false); }}
+                >
+                    <div className="glass-card animate-fade-in" style={{ width: '100%', maxWidth: 520, padding: '1.75rem', position: 'relative', background: 'rgba(20,26,24,0.98)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '1rem' }}>
+                            <div>
+                                <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>Register Vehicle</h2>
+                                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.25rem', marginBottom: 0 }}>Add a vehicle to your active fleet.</p>
                             </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsAddModalOpen(false)}
+                                disabled={isSubmitting}
+                                aria-label="Close modal"
+                                style={{ background: 'rgba(255,255,255,0.06)', border: 'none', color: 'var(--text-muted)', width: 34, height: 34, borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="vehicle-type" className="text-sm font-medium text-slate-700 dark:text-slate-300">Vehicle Type</label>
-                                    <select
-                                        id="vehicle-type"
-                                        className="input-field"
-                                        value={vehicleType}
-                                        onChange={e => setVehicleType(e.target.value)}
-                                        title="Vehicle Type"
-                                    >
-                                        <option value="Pickup">Pickup</option>
-                                        <option value="Van">Cargo Van</option>
-                                        <option value="Light Truck">Light Truck</option>
-                                        <option value="10-Ton Truck">10-Ton Truck</option>
-                                        <option value="Articulator">Articulator</option>
+                        <form onSubmit={handleAddVehicle} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                            <div>
+                                <label htmlFor="license-plate" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>License Plate</label>
+                                <input id="license-plate" type="text" required className="input-field" placeholder="e.g. GR-1234-24" value={licensePlate} onChange={(e) => setLicensePlate(e.target.value)} style={{ textTransform: 'uppercase' }} />
+                            </div>
+                            <div className="logistics-modal-grid">
+                                <div>
+                                    <label htmlFor="vehicle-type" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>Vehicle Type</label>
+                                    <select id="vehicle-type" className="input-field" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)}>
+                                        {VEHICLE_TYPES.map((type) => (
+                                            <option key={type} value={type}>{type}</option>
+                                        ))}
                                     </select>
                                 </div>
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="capacity" className="text-sm font-medium text-slate-700 dark:text-slate-300">Capacity (MT)</label>
-                                    <input
-                                        id="capacity"
-                                        type="number"
-                                        required
-                                        min="0.1"
-                                        step="0.1"
-                                        className="input-field"
-                                        placeholder="e.g. 5.5"
-                                        value={capacityMT}
-                                        onChange={e => setCapacityMT(e.target.value)}
-                                        title="Capacity in Metric Tons"
-                                    />
+                                <div>
+                                    <label htmlFor="capacity" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>Capacity (MT)</label>
+                                    <input id="capacity" type="number" required min="0.1" step="0.1" className="input-field" placeholder="e.g. 5.5" value={capacityMT} onChange={(e) => setCapacityMT(e.target.value)} />
                                 </div>
                             </div>
-
-                            <div className="d-flex items-center gap-3 p-4 bg-slate-50 dark:bg-white-5 rounded-xl border border-slate-100 dark:border-white-5 mt-2">
-                                <input
-                                    type="checkbox"
-                                    id="coldStorage"
-                                    className="w-5 h-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                                    checked={isColdStorage}
-                                    onChange={e => setIsColdStorage(e.target.checked)}
-                                    title="Cold Storage Capability"
-                                />
-                                <label htmlFor="coldStorage" className="text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
-                                    Has Cold Storage Capability?
-                                </label>
+                            <div>
+                                <label htmlFor="insurance-expiry" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>Insurance Expiry (optional)</label>
+                                <input id="insurance-expiry" type="date" className="input-field" value={insuranceExpiry} onChange={(e) => setInsuranceExpiry(e.target.value)} />
                             </div>
-
-                            <div className="d-flex gap-3 mt-6 pt-4 border-t border-white-5">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsAddModalOpen(false)}
-                                    className="btn-outline flex-1 py-3"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="btn-primary flex-1 py-3"
-                                >
-                                    Register
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.9rem 1rem', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, cursor: 'pointer', color: 'var(--text-main)', fontSize: '0.9rem' }}>
+                                <input type="checkbox" checked={isColdStorage} onChange={(e) => setIsColdStorage(e.target.checked)} style={{ width: 18, height: 18, accentColor: '#10b981' }} />
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><Snowflake size={15} color="#60a5fa" /> Cold storage capable</span>
+                            </label>
+                            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                                <button type="button" onClick={() => setIsAddModalOpen(false)} disabled={isSubmitting} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
+                                <button type="submit" disabled={isSubmitting} className="btn-primary" style={{ flex: 1, background: 'linear-gradient(135deg,#8b5cf6,#7c3aed)', opacity: isSubmitting ? 0.7 : 1 }}>
+                                    {isSubmitting ? 'Saving…' : 'Save Vehicle'}
                                 </button>
                             </div>
                         </form>

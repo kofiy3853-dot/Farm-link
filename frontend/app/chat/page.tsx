@@ -28,7 +28,11 @@ export default function ChatPage() {
                 socket.auth = { token: localStorage.getItem('token') };
                 socket.connect();
                 socket.on('receive_message', (message: any) => {
-                    setMessages(prev => [...prev, message]);
+                    setMessages(prev =>
+                        prev.some(existing => existing.id === message.id)
+                            ? prev
+                            : [...prev, message]
+                    );
                     scrollToBottom();
                 });
 

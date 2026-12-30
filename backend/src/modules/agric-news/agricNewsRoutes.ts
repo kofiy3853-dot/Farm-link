@@ -3,11 +3,14 @@ import { AgricNewsController } from './agricNewsController.js';
 
 const router = Router();
 
-// Get the latest general news
 router.get('/', AgricNewsController.getLatestNews);
 router.get('/latest', AgricNewsController.getLatestNews);
-
-// Get news filtered by category
 router.get('/category/:category', AgricNewsController.getNewsByCategory);
+
+// Dev-only: wipe mock data and trigger a fresh fetch
+router.post('/refresh', AgricNewsController.refreshNews);
+
+// Must be last — catches /:id
+router.get('/:id', AgricNewsController.getNewsArticle);
 
 export default router;

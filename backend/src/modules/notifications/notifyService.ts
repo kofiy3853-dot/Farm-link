@@ -4,36 +4,28 @@ export class NotificationService {
     static async getUserNotifications(userId: string) {
         return prisma.notification.findMany({
             where: { userId },
-            orderBy: {
-                createdAt: 'desc',
-            },
+            orderBy: { createdAt: 'desc' },
+            take: 100,
         });
     }
 
-    static async markAsRead(id: string) {
-        return prisma.notification.update({
-            where: { id },
+    /** Returns false when the notification does not exist or belongs to someone else. */
+    static async markAsRead(id: string, userId: string) {
+        const result = await prisma.notification.updateMany({
+            where: { id, userId },
             data: { isRead: true },
         });
+        return result.count > 0;
     }
 
-    static async deleteNotification(id: string) {
-        return prisma.notification.delete({
-            where: { id },
-        });
+    static async deleteNotification(id: string, userId: string) {
+        const result = await prisma.notification.deleteMany({ where: { id, userId } });
+        return result.count > 0;
     }
 
-    static async createNotification(
-        userId: string,
-        type: string,
-        message: string
-    ) {
+    static async createNotification(userId: string, type: string, message: string) {
         return prisma.notification.create({
-            data: {
-                userId,
-                type,
-                message,
-            },
+            data: { userId, type, message },
         });
     }
 }

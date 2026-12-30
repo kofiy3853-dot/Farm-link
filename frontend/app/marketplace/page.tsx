@@ -1,464 +1,427 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable react/no-unescaped-entities */
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
   Search, ShoppingCart, Leaf, TrendingUp, MapPin, ShieldCheck,
   AlertCircle, RefreshCw, SlidersHorizontal, Heart, X,
-  ChevronDown, Filter, Zap, Package, Star, ArrowUpRight,
-  BarChart2, Globe
+  ChevronDown, Filter, Package, ArrowUpRight,
 } from 'lucide-react';
 import api from '@/lib/api';
-
-const CATEGORIES = [
-  { id: 'ALL', label: 'All Produce', icon: '🌾' },
-  { id: 'VEGETABLES', label: 'Vegetables', icon: '🥦' },
-  { id: 'FRUITS', label: 'Fruits', icon: '🍊' },
-  { id: 'GRAINS', label: 'Grains', icon: '🌽' },
-  { id: 'DAIRY', label: 'Dairy', icon: '🥛' },
-  { id: 'MEAT', label: 'Meat', icon: '🥩' },
-  { id: 'OTHER', label: 'Other', icon: '🌿' },
-];
+import {
+  ALLOWED_CATEGORY_FILTERS,
+  MARKETPLACE_CATEGORIES as CATEGORIES,
+  formatCategory,
+} from '@/lib/productCategories';
+import '../marketplace.css';
 
 const REGIONS = [
   'Greater Accra', 'Ashanti Region', 'Northern Region',
-  'Volta Region', 'Brong Ahafo Region', 'Bono Region'
+  'Volta Region', 'Brong Ahafo Region', 'Bono Region',
 ];
 const GRADES = ['Premium', 'Grade A', 'Grade B', 'Standard'];
 
-export default function MarketplacePage() {
+function MarketplaceContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get('search')?.trim() || '';
   const [products, setProducts] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
-  const [marketTrends, setMarketTrends] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [wishlist, setWishlist] = useState<string[]>([]);
-  const tickerRef = useRef<HTMLDivElement>(null);
+  const [searchTerm, setSearchTerm] = useState(initialSearch);
+  const [wishlist, setWishlist] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      return JSON.parse(localStorage.getItem('mp-wishlist') || '[]');
+    } catch { return []; }
+  });
 
   const [filters, setFilters] = useState({
-    category: 'ALL',
-    region: '',
-    qualityGrade: '',
-    isOrganic: false,
-    minPrice: '',
-    maxPrice: '',
-    minBulkQuantity: '',
-    sort: 'latest',
+    category: 'ALL', region: '', qualityGrade: '',
+    isOrganic: false, availableOnly: false, minPrice: '', maxPrice: '',
+    minBulkQuantity: '', sort: 'latest',
   });
+
+  // Apply URL params (navbar/home links) to marketplace state.
+  useEffect(() => {
+    const q = searchParams.get('search')?.trim() || '';
+    setSearchTerm((prev) => (prev === q ? prev : q));
+
+    const sortParam = searchParams.get('sort')?.trim() || 'latest';
+    const sortMap: Record<string, string> = {
+      latest: 'latest',
+      lowest_price: 'lowest_price',
+      price_asc: 'lowest_price',
+      highest_qty: 'highest_qty',
+      most_trusted: 'most_trusted',
+    };
+    const nextSort = sortMap[sortParam] || 'latest';
+
+    const nextCategory = (searchParams.get('category')?.trim().toUpperCase() || 'ALL');
+
+    setFilters((prev) => {
+      const next = {
+        ...prev,
+        category: ALLOWED_CATEGORY_FILTERS.has(nextCategory) ? nextCategory : 'ALL',
+        region: searchParams.get('region')?.trim() || '',
+        qualityGrade: searchParams.get('qualityGrade')?.trim() || '',
+        isOrganic: searchParams.get('isOrganic') === 'true',
+        availableOnly: searchParams.get('available') === 'true' || searchParams.get('inStock') === 'true',
+        minPrice: searchParams.get('minPrice')?.trim() || '',
+        maxPrice: searchParams.get('maxPrice')?.trim() || '',
+        minBulkQuantity: searchParams.get('minBulkQuantity')?.trim() || '',
+        sort: nextSort,
+      };
+      const same = (Object.keys(next) as Array<keyof typeof next>).every((k) => next[k] === prev[k]);
+      return same ? prev : next;
+    });
+  }, [searchParams]);
 
   useEffect(() => {
     fetchStats();
-    const id = setTimeout(() => fetchProducts(), 500);
+  }, []);
+
+  useEffect(() => {
+    const id = setTimeout(() => fetchProducts(), 400);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, searchTerm]);
 
   const fetchStats = async () => {
     try {
-      const statsRes = await api.get('/insights/homepage-stats');
-      setStats(statsRes.data);
-
-      const marketRes = await api.get('/insights/market');
-      setMarketTrends(marketRes.data.marketTrends);
+      const res = await api.get('/insights/homepage-stats');
+      setStats(res.data ?? null);
     } catch (e) {
-      console.error('Failed to fetch marketplace insights:', e);
+      console.error('Failed to fetch marketplace stats:', e);
+      setStats(null);
     }
   };
 
   const fetchProducts = async () => {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const q = new URLSearchParams();
       if (filters.category !== 'ALL') q.append('category', filters.category);
       if (filters.region) q.append('region', filters.region);
       if (filters.qualityGrade) q.append('qualityGrade', filters.qualityGrade);
       if (filters.isOrganic) q.append('isOrganic', 'true');
+      if (filters.availableOnly) q.append('available', 'true');
       if (filters.minPrice) q.append('minPrice', filters.minPrice);
       if (filters.maxPrice) q.append('maxPrice', filters.maxPrice);
       if (filters.minBulkQuantity) q.append('minBulkQuantity', filters.minBulkQuantity);
       if (filters.sort !== 'latest') q.append('sort', filters.sort);
       if (searchTerm) q.append('search', searchTerm);
       const res = await api.get(`/products?${q.toString()}`);
-      setProducts(res.data);
+      setProducts(Array.isArray(res.data) ? res.data : []);
     } catch (e) {
       console.error('Failed to fetch products:', e);
-    } finally {
-      setIsLoading(false);
-    }
+      setLoadError(true);
+      setProducts([]);
+    } finally { setIsLoading(false); }
   };
 
   const handleFilter = (key: string, value: any) =>
     setFilters(prev => ({ ...prev, [key]: value }));
 
   const resetFilters = () => {
-    setFilters({ category: 'ALL', region: '', qualityGrade: '', isOrganic: false, minPrice: '', maxPrice: '', minBulkQuantity: '', sort: 'latest' });
+    setFilters({ category: 'ALL', region: '', qualityGrade: '', isOrganic: false, availableOnly: false, minPrice: '', maxPrice: '', minBulkQuantity: '', sort: 'latest' });
     setSearchTerm('');
+    router.push('/marketplace');
   };
 
-  const toggleWishlist = (id: string) =>
-    setWishlist(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  const toggleWishlist = (id: string) => {
+    setWishlist(prev => {
+      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
+      try { localStorage.setItem('mp-wishlist', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   const activeFilterCount = [
     filters.category !== 'ALL', filters.region, filters.qualityGrade,
-    filters.isOrganic, filters.minPrice, filters.maxPrice, filters.minBulkQuantity,
-    filters.sort !== 'latest'
+    filters.isOrganic, filters.availableOnly, filters.minPrice, filters.maxPrice,
+    filters.minBulkQuantity, filters.sort !== 'latest',
   ].filter(Boolean).length;
 
   return (
     <div className="mp-page">
 
-      {/* ── LIVE MARKET TICKER ── */}
-      {marketTrends.length > 0 && (
-        <div className="mp-ticker-wrap">
-          <div className="mp-ticker-label">
-            <Zap size={12} /> LIVE
+      {/* COMPACT HEADER */}
+      <div className="mp-header">
+        <div className="mp-header-inner">
+          <div className="mp-header-title">
+            <Leaf size={16} className="mp-header-icon" />
+            <span>Marketplace</span>
           </div>
-          <div className="mp-ticker-track" ref={tickerRef}>
-            <div className={`mp-ticker-inner ${marketTrends.length > 3 ? 'animate' : ''}`}>
-              {[...marketTrends, ...marketTrends].map((item, i) => (
-                <span key={i} className="mp-ticker-item">
-                  <span className="mp-ticker-name">{item.crop}</span>
-                  <span className="mp-ticker-price">GHS {item.averagePrice}/MT</span>
-                  <span className={`mp-ticker-change ${item.trend === 'RISING' ? 'up' : 'down'}`}>
-                    {item.trend === 'RISING' ? '▲' : '▼'} {item.totalDemand > 50 ? '+2.1%' : '-0.5%'}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── HERO SECTION ── */}
-      <div className="mp-hero">
-        <div className="mp-hero-bg" />
-        <div className="mp-hero-content">
-          <div className="mp-hero-badge">
-            <Globe size={13} /> West Africa's #1 Agricultural Exchange
-          </div>
-          <h1 className="mp-hero-title">Enterprise<br /><span className="mp-hero-accent">Marketplace</span></h1>
-          <p className="mp-hero-sub">Secure, verified bulk agricultural trading — direct from farm to business.</p>
-
-          {/* Stats row */}
-          <div className="mp-stats-row">
+          <div className="mp-header-stats">
             {[
-              { icon: <Package size={18} />, val: (stats?.totalListings || 0).toLocaleString() + '+', label: 'Listings' },
-              { icon: <ShieldCheck size={18} />, val: '98%', label: 'Verified Sellers' },
-              { icon: <BarChart2 size={18} />, val: 'GHS ' + (marketTrends[0]?.averagePrice || '1,420'), label: 'Avg. Index Today' },
-              { icon: <TrendingUp size={18} />, val: (stats?.regionsCovered || 12).toString(), label: 'Regions Active' },
+              { icon: <Package size={13} />, val: !stats ? '—' : Number(stats.totalListings || 0).toLocaleString(), label: 'Listings' },
+              { icon: <ShieldCheck size={13} />, val: !stats ? '—' : Number(stats.activeFarmers || 0).toLocaleString(), label: 'Farmers' },
+              { icon: <ShoppingCart size={13} />, val: !stats ? '—' : Number(stats.ordersInTransit || 0).toLocaleString(), label: 'In Transit' },
+              { icon: <TrendingUp size={13} />, val: !stats ? '—' : String(stats.regionsCovered ?? 0), label: 'Regions' },
             ].map((s, i) => (
-              <div key={i} className="mp-stat-chip">
-                <span className="mp-stat-icon">{s.icon}</span>
-                <div>
-                  <div className="mp-stat-val">{s.val}</div>
-                  <div className="mp-stat-label">{s.label}</div>
-                </div>
+              <div key={i} className="mp-header-stat">
+                <span className="mp-header-stat-icon">{s.icon}</span>
+                <span className="mp-header-stat-val">{s.val}</span>
+                <span className="mp-header-stat-label">{s.label}</span>
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      {/* ── SEARCH BAR ── */}
-      <div className="mp-search-wrap">
-        <div className="mp-search-bar">
-          <Search size={20} className="mp-search-icon" />
-          <input
-            id="marketplace-search"
-            type="text"
-            className="mp-search-input"
-            placeholder="Search crop, farmer name, or cooperative..."
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-          />
-          {searchTerm && (
-            <button className="mp-search-clear" onClick={() => setSearchTerm('')} title="Clear search">
-              <X size={16} />
-            </button>
-          )}
-        </div>
-        <button
-          className={`mp-filter-toggle ${activeFilterCount > 0 ? 'active' : ''}`}
-          onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-          title="Toggle Filters"
-        >
-          <Filter size={18} />
-          <span>Filters</span>
-          {activeFilterCount > 0 && <span className="mp-filter-badge">{activeFilterCount}</span>}
-        </button>
-      </div>
-
-      {/* ── CATEGORY PILLS ── */}
-      <div className="mp-cats-wrap">
-        <div className="mp-cats-scroll">
-          {CATEGORIES.map(cat => (
-            <button
-              key={cat.id}
-              className={`mp-cat-pill ${filters.category === cat.id ? 'active' : ''}`}
-              onClick={() => handleFilter('category', cat.id)}
-              title={cat.label}
+      {/* STICKY CONTROLS: search + category pills */}
+      <div className="mp-controls">
+        <div className="mp-controls-inner">
+          {/* Search row */}
+          <div className="mp-search-row">
+            <form
+              className="mp-search-bar"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = searchTerm.trim();
+                router.push(q ? `/marketplace?search=${encodeURIComponent(q)}` : '/marketplace');
+              }}
+              role="search"
             >
-              <span className="mp-cat-icon">{cat.icon}</span>
-              {cat.label}
+              <Search size={18} className="mp-search-icon" />
+              <input
+                id="marketplace-search"
+                type="text"
+                className="mp-search-input"
+                placeholder="Search crop, farmer, or cooperative..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                aria-label="Search marketplace"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  className="mp-search-clear"
+                  onClick={() => {
+                    setSearchTerm('');
+                    router.push('/marketplace');
+                  }}
+                  title="Clear search"
+                  aria-label="Clear search"
+                >
+                  <X size={15} />
+                </button>
+              )}
+              <button type="submit" className="mp-search-submit" aria-label="Search marketplace" title="Search">
+                Search
+              </button>
+            </form>
+            <button
+              className={`mp-filter-toggle ${activeFilterCount > 0 ? 'active' : ''}`}
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              title="Toggle Filters"
+              type="button"
+            >
+              <Filter size={16} />
+              <span>Filters</span>
+              {activeFilterCount > 0 && <span className="mp-filter-badge">{activeFilterCount}</span>}
             </button>
-          ))}
+          </div>
+
+          {/* Category pills */}
+          <div className="mp-cats-row">
+            <span className="mp-cats-label">Category</span>
+            <div className="mp-cats-scroll">
+              {CATEGORIES.map(cat => (
+                <button
+                  key={cat.id}
+                  className={`mp-cat-pill ${filters.category === cat.id ? 'active' : ''}`}
+                  onClick={() => handleFilter('category', cat.id)}
+                >
+                  <span className="mp-cat-icon">{cat.icon}</span>
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* ── MAIN CONTENT AREA ── */}
+      {/* BODY */}
       <div className="mp-body">
 
         {/* FILTER SIDEBAR */}
         {isSidebarOpen && (
           <aside className="mp-sidebar">
             <div className="mp-sidebar-header">
-              <span className="d-flex items-center gap-2">
-                <SlidersHorizontal size={16} />
-                <strong>Advanced Filters</strong>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <SlidersHorizontal size={15} /> Advanced Filters
               </span>
-              <div className="d-flex items-center gap-4">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 {activeFilterCount > 0 && (
-                  <button className="mp-reset-btn" onClick={resetFilters}>Reset all</button>
+                  <button className="mp-reset-btn" onClick={resetFilters}>Reset</button>
                 )}
-                <button className="mp-close-btn" onClick={() => setIsSidebarOpen(false)} title="Close">
-                  <X size={18} />
+                <button className="mp-close-btn" onClick={() => setIsSidebarOpen(false)} title="Close filters">
+                  <X size={17} />
                 </button>
               </div>
             </div>
 
             <div className="mp-sidebar-body">
 
-              {/* Sort */}
+              <div className="mp-filter-group">
+                <label htmlFor="category-select" className="mp-filter-label">Category</label>
+                <div className="mp-select-wrap">
+                  <select id="category-select" className="mp-select" value={filters.category} onChange={e => handleFilter('category', e.target.value)}>
+                    {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </select>
+                  <ChevronDown size={13} className="mp-select-arrow" />
+                </div>
+              </div>
+
               <div className="mp-filter-group">
                 <label htmlFor="sort-select" className="mp-filter-label">Sort By</label>
                 <div className="mp-select-wrap">
-                  <select
-                    id="sort-select"
-                    className="mp-select"
-                    value={filters.sort}
-                    onChange={e => handleFilter('sort', e.target.value)}
-                  >
+                  <select id="sort-select" className="mp-select" value={filters.sort} onChange={e => handleFilter('sort', e.target.value)}>
                     <option value="latest">Recently Added</option>
                     <option value="lowest_price">Lowest Price</option>
                     <option value="highest_qty">Highest Quantity</option>
-                    <option value="most_trusted">Most Trusted Seller</option>
+                    <option value="most_trusted">Most Established Seller</option>
                   </select>
-                  <ChevronDown size={14} className="mp-select-arrow" />
+                  <ChevronDown size={13} className="mp-select-arrow" />
                 </div>
               </div>
 
-              {/* Price Range */}
               <div className="mp-filter-group">
                 <label className="mp-filter-label">Price Range (GHS)</label>
-                <div className="d-flex gap-2 items-center">
-                  <input
-                    id="min-price"
-                    type="number"
-                    className="mp-input"
-                    placeholder="Min"
-                    value={filters.minPrice}
-                    onChange={e => handleFilter('minPrice', e.target.value)}
-                    title="Min price"
-                  />
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>–</span>
-                  <input
-                    id="max-price"
-                    type="number"
-                    className="mp-input"
-                    placeholder="Max"
-                    value={filters.maxPrice}
-                    onChange={e => handleFilter('maxPrice', e.target.value)}
-                    title="Max price"
-                  />
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input id="min-price" type="number" className="mp-input" placeholder="Min" value={filters.minPrice} onChange={e => handleFilter('minPrice', e.target.value)} title="Min price" />
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', flexShrink: 0 }}>–</span>
+                  <input id="max-price" type="number" className="mp-input" placeholder="Max" value={filters.maxPrice} onChange={e => handleFilter('maxPrice', e.target.value)} title="Max price" />
                 </div>
               </div>
 
-              {/* Bulk Qty */}
               <div className="mp-filter-group">
-                <label htmlFor="bulk-qty" className="mp-filter-label">Min. Bulk Quantity (MT)</label>
-                <input
-                  id="bulk-qty"
-                  type="number"
-                  className="mp-input"
-                  placeholder="e.g. 50"
-                  value={filters.minBulkQuantity}
-                  onChange={e => handleFilter('minBulkQuantity', e.target.value)}
-                  title="Min bulk qty"
-                />
+                <label htmlFor="bulk-qty" className="mp-filter-label">Min. Bulk Qty (MT)</label>
+                <input id="bulk-qty" type="number" className="mp-input" placeholder="e.g. 50" value={filters.minBulkQuantity} onChange={e => handleFilter('minBulkQuantity', e.target.value)} title="Min bulk qty" />
               </div>
 
-              {/* Region */}
               <div className="mp-filter-group">
                 <label htmlFor="region-select" className="mp-filter-label">Source Region</label>
                 <div className="mp-select-wrap">
-                  <select
-                    id="region-select"
-                    className="mp-select"
-                    value={filters.region}
-                    onChange={e => handleFilter('region', e.target.value)}
-                  >
+                  <select id="region-select" className="mp-select" value={filters.region} onChange={e => handleFilter('region', e.target.value)}>
                     <option value="">All Regions</option>
                     {REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
-                  <ChevronDown size={14} className="mp-select-arrow" />
+                  <ChevronDown size={13} className="mp-select-arrow" />
                 </div>
               </div>
 
-              {/* Grade */}
               <div className="mp-filter-group">
                 <label htmlFor="grade-select" className="mp-filter-label">Quality Grade</label>
                 <div className="mp-select-wrap">
-                  <select
-                    id="grade-select"
-                    className="mp-select"
-                    value={filters.qualityGrade}
-                    onChange={e => handleFilter('qualityGrade', e.target.value)}
-                  >
+                  <select id="grade-select" className="mp-select" value={filters.qualityGrade} onChange={e => handleFilter('qualityGrade', e.target.value)}>
                     <option value="">Any Grade</option>
                     {GRADES.map(g => <option key={g} value={g}>{g}</option>)}
                   </select>
-                  <ChevronDown size={14} className="mp-select-arrow" />
+                  <ChevronDown size={13} className="mp-select-arrow" />
                 </div>
               </div>
 
-              {/* Organic toggle */}
               <label htmlFor="organic-check" className={`mp-toggle-label ${filters.isOrganic ? 'active' : ''}`}>
-                <input
-                  id="organic-check"
-                  type="checkbox"
-                  checked={filters.isOrganic}
-                  onChange={e => handleFilter('isOrganic', e.target.checked)}
-                  className="mp-toggle-input"
-                  title="Organic only"
-                />
-                <span className="mp-toggle-track">
-                  <span className="mp-toggle-thumb" />
-                </span>
+                <input id="organic-check" type="checkbox" checked={filters.isOrganic} onChange={e => handleFilter('isOrganic', e.target.checked)} className="mp-toggle-input" title="Organic only" />
+                <span className="mp-toggle-track"><span className="mp-toggle-thumb" /></span>
                 <span>Organic Certified Only</span>
               </label>
 
-              {/* AI Insight */}
-              <div className="mp-ai-insight">
-                <AlertCircle size={14} />
-                <p><strong>Market Insight:</strong> {marketTrends.length > 0 ? `${marketTrends[0].crop} is seeing ${marketTrends[0].trend.toLowerCase()} demand this week.` : 'Scanning regional supply patterns for optimal pricing insights...'}</p>
-              </div>
+              <label htmlFor="available-check" className={`mp-toggle-label ${filters.availableOnly ? 'active' : ''}`}>
+                <input id="available-check" type="checkbox" checked={filters.availableOnly} onChange={e => handleFilter('availableOnly', e.target.checked)} className="mp-toggle-input" title="Available now only" />
+                <span className="mp-toggle-track"><span className="mp-toggle-thumb" /></span>
+                <span>Available Now Only</span>
+              </label>
 
             </div>
           </aside>
         )}
 
-        {/* PRODUCTS GRID */}
+        {/* PRODUCTS */}
         <main className="mp-main">
-
-          {/* Results meta */}
           <div className="mp-results-meta">
             <span className="mp-results-count">
-              {isLoading ? 'Loading...' : `${products.length} verified ${products.length === 1 ? 'commodity' : 'commodities'}`}
+              {isLoading ? 'Loading...' : `${products.length} ${products.length === 1 ? 'commodity' : 'commodities'} found`}
             </span>
             {activeFilterCount > 0 && (
-              <button className="mp-clear-link" onClick={resetFilters}>
-                <X size={12} /> Clear filters
-              </button>
+              <button className="mp-clear-link" onClick={resetFilters}><X size={12} /> Clear filters</button>
             )}
           </div>
 
           {isLoading ? (
             <div className="mp-loading">
-              <div className="mp-loading-spinner">
-                <RefreshCw size={32} className="mp-spin" />
-              </div>
-              <p>Scanning ecosystem...</p>
+              <div className="mp-loading-spinner"><RefreshCw size={30} className="mp-spin" /></div>
+              <p>Loading listings...</p>
+            </div>
+          ) : loadError ? (
+            <div className="mp-empty">
+              <div className="mp-empty-icon error"><AlertCircle size={40} /></div>
+              <h3>Couldn&apos;t load listings</h3>
+              <p>We couldn&apos;t reach the marketplace right now. Check your connection and try again.</p>
+              <button className="mp-empty-btn" onClick={() => fetchProducts()}>Try Again</button>
             </div>
           ) : products.length === 0 ? (
             <div className="mp-empty">
-              <div className="mp-empty-icon">
-                <Leaf size={48} />
-              </div>
+              <div className="mp-empty-icon"><Leaf size={40} /></div>
               <h3>No produce found</h3>
-              <p>Try adjusting your filters or search terms to find available commodities.</p>
-              <button className="mp-empty-btn" onClick={resetFilters}>
-                Clear All Filters
-              </button>
+              <p>Try adjusting your filters or search terms.</p>
+              <button className="mp-empty-btn" onClick={resetFilters}>Clear All Filters</button>
             </div>
           ) : (
             <div className="mp-grid">
               {products.map(product => (
-                <div
-                  key={product.id}
-                  className="mp-card"
-                  onClick={() => router.push(`/products/${product.id}`)}
-                >
-                  {/* Image */}
+                <div key={product.id} className="mp-card" onClick={() => router.push(`/products/${product.id}`)}>
+
                   <div className="mp-card-img">
                     {product.imageUrls?.length > 0 ? (
                       <Image
-                        src={product.imageUrls[0]}
-                        alt={product.name}
-                        fill
+                        src={product.imageUrls[0]} alt={product.name} fill
                         className="mp-card-photo"
                         sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       />
                     ) : (
-                      <div className="mp-card-no-img">
-                        <Leaf size={36} />
-                      </div>
+                      <div className="mp-card-no-img"><Leaf size={32} /></div>
                     )}
-
-                    {/* Overlay badges */}
                     <div className="mp-card-badges">
-                      {product.isOrganic && (
-                        <span className="mp-badge organic">🌿 Organic</span>
-                      )}
-                      <span className="mp-badge grade">{product.qualityGrade}</span>
+                      {product.category && <span className="mp-badge category">{formatCategory(product.category)}</span>}
+                      {product.isOrganic && <span className="mp-badge organic">Organic</span>}
+                      {product.qualityGrade && <span className="mp-badge grade">{product.qualityGrade}</span>}
                     </div>
-
-                    {/* Wishlist */}
                     <button
                       className={`mp-wish-btn ${wishlist.includes(product.id) ? 'active' : ''}`}
                       onClick={e => { e.stopPropagation(); toggleWishlist(product.id); }}
                       title="Save to wishlist"
                     >
-                      <Heart size={16} fill={wishlist.includes(product.id) ? 'currentColor' : 'none'} />
+                      <Heart size={15} fill={wishlist.includes(product.id) ? 'currentColor' : 'none'} />
                     </button>
                   </div>
 
-                  {/* Card body */}
                   <div className="mp-card-body">
-                    {/* Farmer row */}
-                    <Link
-                      href={`/farmers/${product.farmer.id}`}
-                      onClick={e => e.stopPropagation()}
-                      className="mp-farmer-row"
-                    >
-                      <div className="mp-farmer-avatar">
-                        {product.farmer.name.charAt(0)}
-                      </div>
+                    <Link href={`/farmers/${product.farmer.id}`} onClick={e => e.stopPropagation()} className="mp-farmer-row">
+                      <div className="mp-farmer-avatar">{product.farmer.name.charAt(0)}</div>
                       <span className="mp-farmer-name">{product.farmer.name}</span>
-                      {product.farmer.isVerified && (
-                        <ShieldCheck size={14} className="mp-verified-icon" />
-                      )}
-                      <ArrowUpRight size={13} className="mp-farmer-arrow" />
+                      {product.farmer.isVerified && <ShieldCheck size={13} className="mp-verified-icon" />}
+                      <ArrowUpRight size={12} className="mp-farmer-arrow" />
                     </Link>
 
-                    {/* Product name */}
                     <h3 className="mp-card-title">{product.name}</h3>
 
-                    {/* Location */}
                     <div className="mp-card-loc">
-                      <MapPin size={13} />
+                      <MapPin size={12} />
                       <span>{product.region}</span>
                     </div>
 
-                    {/* Divider */}
                     <div className="mp-card-divider" />
 
-                    {/* Pricing row */}
                     <div className="mp-price-row">
                       <div>
                         <div className="mp-price-label">Wholesale Price</div>
@@ -473,26 +436,31 @@ export default function MarketplacePage() {
                       </div>
                     </div>
 
-                    {/* Meta row */}
                     <div className="mp-meta-row">
                       <span>Min: <strong>{product.minOrderQuantity} MT</strong></span>
-                      <span>Harvest: <strong>{new Date(product.harvestDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</strong></span>
+                      <span suppressHydrationWarning>
+                        {new Date(product.harvestDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                      </span>
                     </div>
 
-                    {/* CTA Buttons */}
                     <div className="mp-cta-row">
-                      <button className="mp-btn-buy" title={`Buy ${product.name}`}>
-                        <ShoppingCart size={15} /> Buy Now
+                      <button
+                        className="mp-btn-buy"
+                        title={`Buy ${product.name}`}
+                        onClick={(e) => { e.stopPropagation(); router.push(`/checkout/${product.id}`); }}
+                      >
+                        <ShoppingCart size={14} /> Buy Now
                       </button>
                       <button
                         className="mp-btn-quote"
-                        onClick={e => e.preventDefault()}
-                        title="Request bulk quote"
+                        onClick={(e) => { e.stopPropagation(); router.push(`/products/${product.id}`); }}
+                        title="View product details"
                       >
-                        <Star size={14} /> Quote
+                        <ArrowUpRight size={13} /> Details
                       </button>
                     </div>
                   </div>
+
                 </div>
               ))}
             </div>
@@ -500,5 +468,13 @@ export default function MarketplacePage() {
         </main>
       </div>
     </div>
+  );
+}
+
+export default function MarketplacePage() {
+  return (
+    <Suspense fallback={<div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading marketplace...</div>}>
+      <MarketplaceContent />
+    </Suspense>
   );
 }

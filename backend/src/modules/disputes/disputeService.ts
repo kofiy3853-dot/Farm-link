@@ -1,64 +1,93 @@
-import { prisma } from "../../config/prisma.js";
-import { NotificationService } from "../notifications/notifyService.js";
+import { OrderStatus, Role } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { badRequest, conflict, forbidden, notFound } from '../../utils/AppError.js';
+import { roundMoney } from '../../utils/money.js';
+import type { TokenPayload } from '../../utils/jwt.js';
+import { NotificationService } from '../notifications/notifyService.js';
+import { WalletService } from '../wallet/walletService.js';
+
+const SAFE_USER_SELECT = { id: true, name: true, email: true, role: true } as const;
 
 export class DisputeService {
     static async raiseDispute(
         orderId: string,
-        raisedById: string,
+        actor: TokenPayload,
         reason: string,
         evidenceUrl?: string
     ) {
-        const existingDispute = await prisma.dispute.findUnique({
-            where: { orderId },
-        });
-
-        if (existingDispute) {
-            throw new Error("A dispute already exists for this order");
-        }
-
         const order = await prisma.order.findUnique({
             where: { id: orderId },
-            include: { product: true }
+            include: { product: { select: { farmerId: true, name: true } } },
         });
+        if (!order) throw notFound('Order not found');
 
-        if (!order) throw new Error("Order not found");
+        const isCustomer = order.customerId === actor.id;
+        const isFarmer = order.product.farmerId === actor.id;
+        if (actor.role !== Role.ADMIN && !isCustomer && !isFarmer) {
+            throw forbidden('You are not a party to this order');
+        }
+        if (order.status === OrderStatus.cancelled) {
+            throw badRequest('Cancelled orders cannot be disputed');
+        }
+        if (order.status === OrderStatus.completed) {
+            throw badRequest('Completed orders cannot be disputed');
+        }
 
-        // Start Transaction
-        const [dispute, updatedOrder] = await prisma.$transaction([
-            prisma.dispute.create({
+        const existingDispute = await prisma.dispute.findUnique({ where: { orderId } });
+        if (existingDispute) throw conflict('A dispute already exists for this order');
+
+        const dispute = await prisma.$transaction(async (tx) => {
+            const created = await tx.dispute.create({
                 data: {
                     orderId,
-                    raisedById,
+                    raisedById: actor.id,
                     reason,
-                    ...(evidenceUrl && { evidenceUrl })
-                }
-            }),
-            prisma.order.update({
+                    ...(evidenceUrl ? { evidenceUrl } : {}),
+                },
+            });
+
+            await tx.order.update({
                 where: { id: orderId },
-                data: { status: "disputed" }
-            }),
-            prisma.auditLog.create({
+                data: { status: OrderStatus.disputed },
+            });
+
+            await tx.auditLog.create({
                 data: {
-                    action: "DISPUTE_RAISED",
+                    action: 'DISPUTE_RAISED',
                     entityId: orderId,
-                    entityType: "ORDER",
-                    performedBy: raisedById,
-                    details: { reason, evidenceUrl }
-                }
-            })
-        ]);
+                    entityType: 'ORDER',
+                    performedBy: actor.id,
+                    details: { reason, evidenceUrl: evidenceUrl ?? null },
+                },
+            });
 
-        // Notify the other party
-        const targetUserId =
-            order.customerId === raisedById ? order.product.farmerId : order.customerId;
+            return created;
+        });
 
+        const targetUserId = isCustomer ? order.product.farmerId : order.customerId;
         await NotificationService.createNotification(
             targetUserId,
-            "DISPUTE_OPENED",
+            'DISPUTE_OPENED',
             `A dispute has been raised regarding Order #${order.id.slice(0, 8)}.`
         );
 
         return dispute;
+    }
+
+    static async getAllDisputes() {
+        return prisma.dispute.findMany({
+            include: {
+                order: {
+                    include: {
+                        product: { select: { id: true, name: true, price: true, farmerId: true } },
+                        customer: { select: SAFE_USER_SELECT },
+                    },
+                },
+                raisedBy: { select: SAFE_USER_SELECT },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 500,
+        });
     }
 
     static async getDisputesByUser(userId: string) {
@@ -67,141 +96,134 @@ export class DisputeService {
                 OR: [
                     { raisedById: userId },
                     { order: { customerId: userId } },
-                    { order: { product: { farmerId: userId } } }
-                ]
+                    { order: { product: { farmerId: userId } } },
+                ],
             },
             include: {
-                order: {
-                    include: { product: true }
-                },
-                raisedBy: { select: { id: true, name: true, email: true } }
+                order: { include: { product: true } },
+                raisedBy: { select: SAFE_USER_SELECT },
             },
-            orderBy: { createdAt: "desc" }
+            orderBy: { createdAt: 'desc' },
+            take: 200,
         });
     }
 
-    static async getDisputeById(disputeId: string) {
-        return prisma.dispute.findUnique({
+    /** Loads a dispute only if the caller is a party to the underlying order (or an admin). */
+    static async getDisputeById(disputeId: string, actor: TokenPayload) {
+        const dispute = await prisma.dispute.findUnique({
             where: { id: disputeId },
             include: {
-                order: { include: { product: true, customer: true } },
-                raisedBy: true
-            }
+                order: {
+                    include: {
+                        product: { select: { id: true, name: true, farmerId: true, price: true } },
+                        customer: { select: SAFE_USER_SELECT },
+                    },
+                },
+                raisedBy: { select: SAFE_USER_SELECT },
+            },
         });
+        if (!dispute) throw notFound('Dispute not found');
+
+        const isParticipant =
+            dispute.raisedById === actor.id ||
+            dispute.order.customerId === actor.id ||
+            dispute.order.product.farmerId === actor.id;
+        if (actor.role !== Role.ADMIN && !isParticipant) {
+            throw forbidden('You are not allowed to view this dispute');
+        }
+
+        return dispute;
     }
 
     static async resolveDispute(
         disputeId: string,
-        resolution: "RESOLVED_REFUND" | "RESOLVED_RELEASE",
-        adminNotes?: string,
-        adminId?: string
+        resolution: 'RESOLVED_REFUND' | 'RESOLVED_RELEASE',
+        adminId: string,
+        adminNotes?: string
     ) {
-        const dispute = await prisma.dispute.findUnique({
-            where: { id: disputeId },
-            include: { order: { include: { product: true } } }
-        });
-
-        if (!dispute) throw new Error("Dispute not found");
-        if (dispute.status !== "OPEN" && dispute.status !== "UNDER_REVIEW") {
-            throw new Error("Dispute is already resolved");
-        }
-
-        const order = dispute.order;
-
         await prisma.$transaction(async (tx) => {
-            // 1. Update Dispute Status
+            const dispute = await tx.dispute.findUnique({
+                where: { id: disputeId },
+                include: { order: { include: { product: true } } },
+            });
+
+            if (!dispute) throw notFound('Dispute not found');
+            if (dispute.status !== 'OPEN' && dispute.status !== 'UNDER_REVIEW') {
+                throw conflict('Dispute is already resolved');
+            }
+
+            const order = dispute.order;
+            const amount = roundMoney(order.totalprice);
+
+            if (resolution === 'RESOLVED_REFUND') {
+                if (order.paymentStatus === 'HELD') {
+                    await WalletService.refundEscrow(tx, {
+                        buyerId: order.customerId,
+                        farmerId: order.product.farmerId,
+                        amount,
+                        orderId: order.id,
+                        description: `Dispute refund for Order #${order.id.slice(0, 8)}`,
+                    });
+                }
+                await tx.order.update({
+                    where: { id: order.id },
+                    data: {
+                        status: OrderStatus.cancelled,
+                        paymentStatus: order.paymentStatus === 'HELD' ? 'REFUNDED' : order.paymentStatus,
+                    },
+                });
+            } else {
+                if (order.paymentStatus === 'HELD') {
+                    await WalletService.releaseEscrow(tx, {
+                        buyerId: order.customerId,
+                        farmerId: order.product.farmerId,
+                        amount,
+                        orderId: order.id,
+                        description: `Dispute release for Order #${order.id.slice(0, 8)}`,
+                    });
+                }
+                await tx.order.update({
+                    where: { id: order.id },
+                    data: {
+                        status: OrderStatus.completed,
+                        paymentStatus: order.paymentStatus === 'HELD' ? 'RELEASED' : order.paymentStatus,
+                    },
+                });
+            }
+
             await tx.dispute.update({
                 where: { id: disputeId },
                 data: {
                     status: resolution,
-                    ...(adminNotes && { adminNotes })
-                }
+                    ...(adminNotes ? { adminNotes } : {}),
+                },
             });
 
-            // 2. Resolve Escrow Funds logically based on Resolution
-            if (order.paymentStatus !== 'RELEASED' && order.paymentStatus !== 'REFUNDED') {
-                const farmerWallet = await tx.wallet.findUnique({ where: { userId: order.product.farmerId } });
-                const buyerWallet = await tx.wallet.findUnique({ where: { userId: order.customerId } });
-
-                if (resolution === "RESOLVED_REFUND") {
-                    // Refund to Buyer
-                    if (buyerWallet && farmerWallet) {
-                        await tx.wallet.update({
-                            where: { id: buyerWallet.id },
-                            data: { balance: { increment: order.totalprice } }
-                        });
-                        // Deduct from Farmer Escrow 
-                        await tx.wallet.update({
-                            where: { id: farmerWallet.id },
-                            data: { escrowBalance: { decrement: order.totalprice } }
-                        });
-                        await tx.transaction.create({
-                            data: {
-                                walletId: buyerWallet.id,
-                                amount: order.totalprice,
-                                type: "REFUND",
-                                status: "COMPLETED",
-                                reference: order.id,
-                                description: `Dispute refunded for Order #${order.id.slice(0, 8)}`
-                            }
-                        });
-                    }
-                    await tx.order.update({
-                        where: { id: order.id },
-                        data: { status: 'cancelled', paymentStatus: 'REFUNDED' }
-                    });
-                } else if (resolution === "RESOLVED_RELEASE") {
-                    // Release to Farmer
-                    if (farmerWallet) {
-                        await tx.wallet.update({
-                            where: { id: farmerWallet.id },
-                            data: {
-                                balance: { increment: order.totalprice },
-                                escrowBalance: { decrement: order.totalprice }
-                            }
-                        });
-                        await tx.transaction.create({
-                            data: {
-                                walletId: farmerWallet.id,
-                                amount: order.totalprice,
-                                type: "ESCROW_RELEASE",
-                                status: "COMPLETED",
-                                reference: order.id,
-                                description: `Dispute released for Order #${order.id.slice(0, 8)}`
-                            }
-                        });
-                    }
-                    await tx.order.update({
-                        where: { id: order.id },
-                        data: { status: 'completed', paymentStatus: 'RELEASED' }
-                    });
-                }
-            }
-
-            // 3. Log Audit
             await tx.auditLog.create({
                 data: {
                     action: resolution,
                     entityId: disputeId,
-                    entityType: "DISPUTE",
-                    performedBy: adminId || "SYSTEM",
-                    details: { adminNotes }
-                }
+                    entityType: 'DISPUTE',
+                    performedBy: adminId,
+                    details: { adminNotes: adminNotes ?? null },
+                },
             });
         });
 
-        // Notify parties
-        await NotificationService.createNotification(
-            order.customerId,
-            "DISPUTE_RESOLVED",
-            `Dispute for Order #${order.id.slice(0, 8)} has been closed.`
-        );
-        await NotificationService.createNotification(
-            order.product.farmerId,
-            "DISPUTE_RESOLVED",
-            `Dispute for Order #${order.id.slice(0, 8)} has been closed.`
-        );
+        const dispute = await prisma.dispute.findUnique({
+            where: { id: disputeId },
+            include: { order: { include: { product: true } } },
+        });
+        if (dispute) {
+            const message = `Dispute for Order #${dispute.order.id.slice(0, 8)} has been closed.`;
+            await NotificationService.createNotification(dispute.order.customerId, 'DISPUTE_RESOLVED', message);
+            await NotificationService.createNotification(
+                dispute.order.product.farmerId,
+                'DISPUTE_RESOLVED',
+                message
+            );
+        }
 
-        return { message: "Dispute resolved successfully" };
+        return { message: 'Dispute resolved successfully' };
     }
 }

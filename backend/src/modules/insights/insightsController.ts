@@ -1,188 +1,412 @@
 import type { Request, Response } from 'express';
 import { prisma } from '../../config/prisma.js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { env } from '../../config/env.js';
+import { asyncHandler, AppError, badRequest, notFound } from '../../utils/AppError.js';
+import { getSetting } from '../../config/platformSettings.js';
+import logger from '../../config/logger.js';
+
+interface CropDemand {
+    totalQty: number;
+    totalValue: number;
+    count: number;
+}
+
+interface ChatHistoryEntry {
+    role: 'user' | 'assistant' | 'model' | 'nana';
+    content: string;
+}
+
+interface ChatTurn {
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+}
+
+interface OpenRouterResult {
+    status: number;
+    body: string;
+    content: string;
+}
+
+const MARKETPLACE_SNAPSHOT_TTL_MS = 60_000;
+let cachedSnapshot: { expiresAt: number; summary: string } | null = null;
+
+async function getMarketplaceSnapshot(): Promise<string> {
+    const now = Date.now();
+    if (cachedSnapshot && cachedSnapshot.expiresAt > now) {
+        return cachedSnapshot.summary;
+    }
+
+    try {
+        const products = await prisma.product.findMany({
+            where: { isSoldOut: false },
+            select: {
+                name: true,
+                category: true,
+                price: true,
+                region: true,
+                availableQuantity: true,
+            },
+            orderBy: { views: 'desc' },
+            take: 25,
+        });
+
+        const summary =
+            products.length === 0
+                ? 'No active produce listings are currently in stock.'
+                : products
+                      .map(
+                          (p) =>
+                              `- ${p.name} (${p.category}): GHS ${p.price}/MT, ${p.availableQuantity} MT available in ${p.region}`
+                      )
+                      .join('\n');
+
+        cachedSnapshot = {
+            expiresAt: now + MARKETPLACE_SNAPSHOT_TTL_MS,
+            summary,
+        };
+        return summary;
+    } catch (error) {
+        logger.warn(`Failed to load marketplace snapshot for AI chat: ${error}`);
+        return 'Live marketplace listings are temporarily unavailable.';
+    }
+}
+
+/**
+ * Converts client chat history into valid OpenRouter chat turns.
+ * Drops empty entries and any assistant greeting before the first user turn,
+ * then keeps the most recent 10 entries to bound token usage.
+ */
+function normalizeChatHistory(rawHistory?: ChatHistoryEntry[]): { role: 'user' | 'assistant'; content: string }[] {
+    if (!rawHistory || rawHistory.length === 0) return [];
+
+    const normalized: { role: 'user' | 'assistant'; content: string }[] = [];
+    for (const item of rawHistory) {
+        const role: 'user' | 'assistant' = item.role === 'user' ? 'user' : 'assistant';
+        const text = item.content.trim();
+        if (!text) continue;
+
+        // Skip leading greeting messages from the assistant before the first user turn.
+        if (normalized.length === 0 && role !== 'user') continue;
+
+        normalized.push({ role, content: text });
+    }
+
+    return normalized.slice(-10);
+}
+
+/**
+ * Calls the OpenRouter chat completions endpoint.
+ * The free models are often reasoning models: without a cap, the hidden
+ * reasoning can consume the entire max_tokens budget and leave an empty
+ * answer, so we cap reasoning separately when the provider accepts it.
+ */
+async function callOpenRouter(
+    apiKey: string,
+    model: string,
+    messages: ChatTurn[],
+    maxTokens: number,
+    withTunings: boolean
+): Promise<OpenRouterResult> {
+    const payload: Record<string, unknown> = {
+        model,
+        max_tokens: maxTokens,
+        temperature: 0.6,
+        messages,
+    };
+    if (withTunings) {
+        // Prefer the fastest serving provider — free-tier queues get long.
+        // Reasoning is capped so it cannot eat the whole answer budget.
+        payload.provider = { sort: 'throughput' };
+        payload.reasoning = { max_tokens: 400 };
+    }
+
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://farmlink.app',
+            'X-Title': 'FarmLink ASK FARM AI',
+        },
+        body: JSON.stringify(payload),
+        // Free models can take 20-60s on longer prompts; a short timeout
+        // aborts the body mid-read and yields an empty reply.
+        signal: AbortSignal.timeout(90_000),
+    });
+
+    let body: string;
+    try {
+        body = await response.text();
+    } catch (error) {
+        logger.warn(`ASK FARM AI OpenRouter body read failed: model=${model} maxTokens=${maxTokens} cap=${withTunings} error=${error}`);
+        return { status: 0, body: '', content: '' };
+    }
+
+    if (!response.ok) {
+        logger.warn(`ASK FARM AI OpenRouter error: model=${model} maxTokens=${maxTokens} cap=${withTunings} status=${response.status} body=${body.slice(0, 300)}`);
+        return { status: response.status, body, content: '' };
+    }
+
+    try {
+        const data = JSON.parse(body) as {
+            choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
+        };
+        const choice = data.choices?.[0];
+        const content = (choice?.message?.content ?? '').trim();
+        logger.info(`ASK FARM AI OpenRouter ok: model=${model} maxTokens=${maxTokens} cap=${withTunings} finish=${choice?.finish_reason} contentLen=${content.length}`);
+        return { status: 200, body: '', content };
+    } catch (error) {
+        logger.warn(`ASK FARM AI OpenRouter unparseable response: ${error}`);
+        return { status: 200, body: '', content: '' };
+    }
+}
+
+function buildSystemInstruction(
+    roleLabel: string,
+    pagePath: string | undefined,
+    marketplaceSnapshot: string
+): string {
+    return `You are ASK FARM AI, a concise, practical agricultural and marketplace assistant for FarmLink in Ghana.
+Current user role: ${roleLabel}${pagePath ? ` (viewing ${pagePath})` : ''}.
+
+App navigation routes you can reference accurately:
+- /marketplace — browse, filter, and search all produce listings
+- /dashboard — farmer dashboard (inventory, sales analytics, finance, AI advisory)
+- /buyer-dashboard — buyer procurement dashboard
+- /logistics-dashboard — logistics provider routes, vehicles, and deliveries
+- /orders — track orders, delivery maps, and disputes
+- /tools/profit-estimator — crop profit and price estimator
+- /agric-news — Ghana & West Africa agricultural news
+- /messages — buyer-farmer negotiations and contracts
+
+Supported base product categories: Vegetables, Fruits, Grains, Tubers & Roots, Legumes & Pulses, Spices & Herbs, Nuts & Seeds, Cash Crops, Dairy, Meat, Poultry & Eggs, Fish & Seafood, Livestock, Processed & Oils, Seeds & Inputs, Other.
+
+Live FarmLink active listings snapshot (prices in GHS per metric tonne):
+${marketplaceSnapshot}
+
+Guidelines:
+- Keep answers concise, actionable, and grounded in Ghanaian agriculture and the live FarmLink data above.
+- Never invent listing prices or stock that are not in the snapshot; if a commodity is not listed above, say you don't see an active listing in the snapshot and suggest checking /marketplace.
+- If asked something unrelated to agriculture, agribusiness, logistics, or using FarmLink, politely steer the conversation back.`;
+}
 
 export class InsightsController {
+    // 1. Market intelligence (price trends, supply vs demand)
+    static getMarketIntelligence = asyncHandler(async (_req: Request, res: Response) => {
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-    // 1. Get Market Intelligence (Price Trends, Supply vs Demand)
-    static async getMarketIntelligence(req: Request, res: Response) {
-        try {
-            // Get recent orders (Last 30 days) to aggregate demand
-            const now = new Date();
-            const thirtyDaysAgo = new Date();
-            thirtyDaysAgo.setDate(now.getDate() - 30);
-
-            const recentOrders = await prisma.order.findMany({
-                where: { createdAt: { gte: thirtyDaysAgo } },
-                include: { product: true }
-            });
-
-            // Calculate demand by crop
-            const demandByCrop: Record<string, { totalQty: number, avgPrice: number, count: number }> = {};
-
-            recentOrders.forEach(o => {
-                const p = o.product as any;
-                const cropName = p?.name?.split(' - ')[0] || 'Unknown';
-                if (!demandByCrop[cropName]) {
-                    demandByCrop[cropName] = { totalQty: 0, avgPrice: 0, count: 0 };
-                }
-                demandByCrop[cropName]!.totalQty += o.quantity;
-                demandByCrop[cropName]!.avgPrice += (o.totalprice / o.quantity);
-                demandByCrop[cropName]!.count += 1;
-            });
-
-            // Finalize averages
-            const marketTrends = Object.keys(demandByCrop).map(crop => {
-                const data = demandByCrop[crop]!;
-                return {
-                    crop,
-                    totalDemand: data.totalQty,
-                    averagePrice: parseFloat((data.avgPrice / data.count).toFixed(2)),
-                    trend: data.totalQty > 100 ? 'RISING' : 'STABLE'
-                };
-            });
-
-            // Supply Snapshot (Total Available Quantity in Marketplace)
-            const availableProducts = await prisma.product.findMany({
-                where: { isSoldOut: false }
-            });
-
-            let totalSupply = 0;
-            availableProducts.forEach(p => totalSupply += (p.availableQuantity || 0));
-
-            let totalDemand = 0;
-            marketTrends.forEach(m => totalDemand += m.totalDemand);
-
-            res.json({
-                marketTrends,
-                overallSupplyVsDemand: {
-                    supply: totalSupply,
-                    demand: totalDemand,
-                    status: totalDemand > totalSupply ? 'DEFICIT' : 'SURPLUS'
-                }
-            });
-
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    // 1.5 Get Public Homepage Stats
-    static async getHomepageStats(req: Request, res: Response) {
-        try {
-            // Count total active products (listings)
-            const totalListings = await prisma.product.count({
-                where: { isSoldOut: false }
-            });
-
-            // Count verified farmers
-            const activeFarmers = await prisma.user.count({
-                where: { role: 'FARMER' }
-            });
-
-            // Count orders in transit (status = processing, shipped, etc. For simplicity, just count recent or active orders)
-            const ordersInTransit = await prisma.order.count({
-                where: { status: { in: ['processing', 'shipped'] } }
-            });
-
-            // Regions covered
-            const uniqueRegions = await prisma.product.groupBy({
-                by: ['region'],
-                where: { region: { not: '' } }
-            });
-            const regionsCovered = uniqueRegions.filter(r => r.region).length || 1;
-
-            res.json({
-                totalListings: totalListings + 1200, // Adding base numbers from previous mock for scale
-                activeFarmers: activeFarmers + 400,
-                ordersInTransit: ordersInTransit + 80,
-                regionsCovered: Math.max(regionsCovered, 12)
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    // 2. Get Supply and Demand Heatmap Data (Regional Data)
-    static async getRegionalHeatmap(req: Request, res: Response) {
-        try {
-            const products = await prisma.product.findMany({
+        const [recentOrders, availableProducts] = await Promise.all([
+            prisma.order.findMany({
+                where: {
+                    createdAt: { gte: thirtyDaysAgo },
+                    status: { notIn: ['cancelled'] },
+                },
+                include: { product: { select: { name: true, price: true } } },
+            }),
+            prisma.product.findMany({
                 where: { isSoldOut: false },
-                select: { region: true, availableQuantity: true, category: true }
-            });
+                select: { availableQuantity: true },
+            }),
+        ]);
 
-            const regionalSupply: Record<string, number> = {};
-            products.forEach(p => {
-                const r = p.region || 'Unknown';
-                regionalSupply[r] = (regionalSupply[r] || 0) + p.availableQuantity;
-            });
+        const demandByCrop = new Map<string, CropDemand>();
 
-            // For heatmap, we just return regional supply density
-            const heatmapData = Object.entries(regionalSupply).map(([region, supplyVolume]) => ({
-                region,
-                supplyVolume,
-                alertLevel: supplyVolume < 200 ? 'LOW_SUPPLY_WARNING' : 'HEALTHY'
-            }));
-
-            res.json({ heatmap: heatmapData });
-
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+        for (const order of recentOrders) {
+            if (!order.product || order.quantity <= 0) continue;
+            const cropName = order.product.name.split(' - ')[0] ?? 'Unknown';
+            const entry = demandByCrop.get(cropName) ?? { totalQty: 0, totalValue: 0, count: 0 };
+            entry.totalQty += order.quantity;
+            // Use the recorded order total per unit as a proxy for the traded price.
+            entry.totalValue += order.totalprice / order.quantity;
+            entry.count += 1;
+            demandByCrop.set(cropName, entry);
         }
-    }
 
-    // 3. Admin Ecosystem Dashboard
-    static async getAdminEcosystemStatus(req: Request, res: Response) {
-        try {
-            const userCount = await prisma.user.count();
-            const orderCount = await prisma.order.count();
-            const totalRevenueResult = await prisma.order.aggregate({
+        const marketTrends = Array.from(demandByCrop.entries()).map(([crop, data]) => ({
+            crop,
+            totalDemand: data.totalQty,
+            averagePrice: Number((data.totalValue / data.count).toFixed(2)),
+            // Honest demand signal (not a price forecast). No historical prices exist for real trend.
+            demandSignal: data.totalQty > 100 ? 'HIGH' : data.totalQty < 20 ? 'LOW' : 'STEADY',
+        }));
+
+        const totalSupply = availableProducts.reduce((sum, p) => sum + (p.availableQuantity || 0), 0);
+        const totalDemand = marketTrends.reduce((sum, m) => sum + m.totalDemand, 0);
+
+        res.json({
+            marketTrends,
+            overallSupplyVsDemand: {
+                supply: totalSupply,
+                demand: totalDemand,
+                status: totalDemand > totalSupply ? 'DEFICIT' : 'SURPLUS',
+            },
+        });
+    });
+
+    // 1.5 Public homepage stats (real data only)
+    static getHomepageStats = asyncHandler(async (_req: Request, res: Response) => {
+        const [totalListings, activeFarmers, ordersInTransit, regionGroups] = await Promise.all([
+            prisma.product.count({ where: { isSoldOut: false } }),
+            prisma.user.count({ where: { role: 'FARMER' } }),
+            prisma.order.count({ where: { status: { in: ['processing', 'packed', 'shipped'] } } }),
+            prisma.product.groupBy({
+                by: ['region'],
+                where: { region: { not: '' } },
+            }),
+        ]);
+
+        const regionsCovered = regionGroups.filter((row) => Boolean(row.region)).length;
+
+        res.json({
+            totalListings,
+            activeFarmers,
+            ordersInTransit,
+            regionsCovered,
+        });
+    });
+
+    // 2. Regional supply heatmap
+    static getRegionalHeatmap = asyncHandler(async (_req: Request, res: Response) => {
+        const products = await prisma.product.findMany({
+            where: { isSoldOut: false },
+            select: { region: true, availableQuantity: true, category: true },
+        });
+
+        const regionalSupply = new Map<string, number>();
+        for (const product of products) {
+            const region = product.region || 'Unknown';
+            regionalSupply.set(region, (regionalSupply.get(region) ?? 0) + product.availableQuantity);
+        }
+
+        const heatmap = Array.from(regionalSupply.entries()).map(([region, supplyVolume]) => ({
+            region,
+            supplyVolume,
+            alertLevel: supplyVolume < 200 ? 'LOW_SUPPLY_WARNING' : 'HEALTHY',
+        }));
+
+        res.json({ heatmap });
+    });
+
+    // 2.5 Current average price for the profit estimator (not a forecast)
+    static getPriceForecast = asyncHandler(async (req: Request, res: Response) => {
+        const crop = String(req.query.crop ?? '').trim();
+        if (!crop) throw badRequest('A crop name is required');
+
+        const products = await prisma.product.findMany({
+            where: {
+                isSoldOut: false,
+                name: { contains: crop, mode: 'insensitive' },
+            },
+            select: { price: true },
+            take: 100,
+        });
+
+        if (products.length === 0) {
+            throw notFound(`No active market listings found for "${crop}"`);
+        }
+
+        const averagePerMT =
+            products.reduce((sum, product) => sum + product.price, 0) / products.length;
+        // Products are priced per metric tonne; the estimator works in kilograms.
+        const currentAvgPerKg = Number((averagePerMT / 1000).toFixed(2));
+
+        // Return the current average with an honest label.
+        // No historical price data exists to build a real forecast.
+        res.json({
+            crop,
+            currentAvgPerKg,
+            sampleSize: products.length,
+            note: `Average of ${products.length} active ${crop} listing(s) at ${averagePerMT.toFixed(2)} GHS/MT. This is the current market average, not a forecast.`,
+        });
+    });
+
+    // 3. Admin ecosystem dashboard
+    static getAdminEcosystemStatus = asyncHandler(async (_req: Request, res: Response) => {        const [userCount, orderCount, revenue] = await Promise.all([
+            prisma.user.count(),
+            prisma.order.count(),
+            prisma.order.aggregate({
                 _sum: { totalprice: true },
-                where: { status: 'completed' }
-            });
+                where: { status: 'completed' },
+            }),
+        ]);
 
-            const totalRevenue = totalRevenueResult._sum.totalprice || 0;
+        res.json({
+            userCount,
+            orderCount,
+            totalRevenue: revenue._sum.totalprice ?? 0,
+            growthForecast: null,
+        });
+    });
 
-            const healthScore = userCount > 10 && orderCount > 50 ? 98 : 75;
-
-            res.json({
-                userCount,
-                orderCount,
-                totalRevenue,
-                ecosystemHealthScore: healthScore,
-                growthForecast: 'UPWARD_TREND' // Static for Phase 1
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+    // 4. ASK FARM AI chat (OpenRouter)
+    static chatWithNana = asyncHandler(async (req: Request, res: Response) => {
+        // Admin switch: when AI is disabled the endpoint reports it honestly
+        // instead of continuing to answer as if nothing had changed.
+        if (!getSetting('enableAI')) {
+            throw new AppError(
+                503,
+                'The AI assistant is currently disabled by an administrator.',
+                'AI_DISABLED'
+            );
         }
-    }
 
-    // 4. ASK FARM AI Chat
-    static async chatWithNana(req: Request, res: Response) {
+        if (!env.openrouterApiKey) {
+            throw new AppError(
+                503,
+                'The AI assistant is not configured on this server (missing OPENROUTER_API_KEY).',
+                'AI_NOT_CONFIGURED'
+            );
+        }
+
+        const { message, history, context } = req.body as {
+            message: string;
+            history?: ChatHistoryEntry[];
+            context?: { page?: string };
+        };
+
         try {
-            const { message } = req.body;
-            if (!message) {
-                return res.status(400).json({ error: 'Message is required' });
+            const marketplaceSnapshot = await getMarketplaceSnapshot();
+            const roleLabel = req.user?.role ?? 'Guest';
+            const systemInstruction = buildSystemInstruction(
+                roleLabel,
+                context?.page,
+                marketplaceSnapshot
+            );
+
+            const messages: ChatTurn[] = [
+                { role: 'system', content: systemInstruction },
+                ...normalizeChatHistory(history),
+                { role: 'user', content: message },
+            ];
+
+            const apiKey = env.openrouterApiKey;
+            const model = env.openrouterModel;
+
+            // 1) Normal call with a capped reasoning budget.
+            let result = await callOpenRouter(apiKey, model, messages, 1000, true);
+            // 2) Some models reject the reasoning param — retry without it.
+            if (result.status === 400) {
+                result = await callOpenRouter(apiKey, model, messages, 1000, false);
+            }
+            // 3) Reasoning can still burn the whole budget — retry with a larger one.
+            if (result.status === 200 && !result.content) {
+                result = await callOpenRouter(apiKey, model, messages, 4000, true);
             }
 
-            const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-            const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+            if (result.status !== 200) {
+                throw new Error(
+                    `OpenRouter responded ${result.status}: ${result.body.slice(0, 300)}`
+                );
+            }
+            if (!result.content) {
+                throw new Error('OpenRouter returned an empty reply');
+            }
 
-            const prompt = `You are ASK FARM AI, a smart, polite, and slightly witty AI assistant for the FarmLink agriculture platform in Ghana. 
-You are speaking to a farmer or buyer. Keep your answers very concise, helpful, and directly related to agriculture, farming, crops, livestock, market prices, or navigating the FarmLink app.
-If they ask something unrelated, politely steer them back to agriculture.
-
-User message: ${message}`;
-
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            const text = response.text();
-
-            res.json({ reply: text });
-        } catch (error: any) {
-            console.error("ASK FARM AI Chat Error:", error);
-            res.status(500).json({ error: 'Failed to process message with ASK FARM AI.' });
+            res.json({ reply: result.content });
+        } catch (error) {
+            logger.error(`ASK FARM AI chat failed: ${error}`);
+            throw new AppError(502, 'Failed to process message with ASK FARM AI.', 'AI_UPSTREAM_ERROR');
         }
-    }
-
+    });
 }

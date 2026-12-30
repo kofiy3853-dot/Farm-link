@@ -31,7 +31,7 @@ export default function FarmersPage() {
             <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
                 <h1 className="heading-1" style={{ marginBottom: '1rem' }}>Our Farmers</h1>
                 <p className="text-muted" style={{ maxWidth: '600px', margin: '0 auto', fontSize: '1.25rem' }}>
-                    Connect directly with the hardworking individuals who grow your food. Quality guaranteed, straight from the source.
+                    Connect directly with the hardworking individuals who grow your food.
                 </p>
             </div>
 
@@ -64,18 +64,24 @@ export default function FarmersPage() {
                                 {farmer.name}
                             </h3>
 
-                            <div style={{ display: 'flex', gap: '1rem', color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: '1.5rem' }}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                    <MapPin size={14} /> Local Farm
-                                </span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                    <Star size={14} color="#f59e0b" /> 4.9
-                                </span>
+                            <div style={{ display: 'flex', gap: '1rem', color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+                                {farmer.region && (
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <MapPin size={14} /> {farmer.district ? `${farmer.district}, ` : ''}{farmer.region}
+                                    </span>
+                                )}
+                                {farmer.rating && farmer.rating > 0 && (
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <Star size={14} color="#f59e0b" /> {farmer.rating.toFixed(1)}
+                                    </span>
+                                )}
                             </div>
 
-                            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '2rem', lineHeight: '1.6' }}>
-                                Dedicated to sustainable farming practices and providing the freshest produce to the community since {new Date(farmer.createdAt).getFullYear()}.
-                            </p>
+                            {farmer.bio && (
+                                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '2rem', lineHeight: '1.6' }}>
+                                    {farmer.bio}
+                                </p>
+                            )}
 
                             <Link href={`/farmers/${farmer.id}`} className="btn-outline w-full" style={{ marginTop: 'auto', display: 'flex', justifyContent: 'center', gap: '8px', textDecoration: 'none' }}>
                                 <Package size={18} /> View Their Products

@@ -1,42 +1,47 @@
 import type { Request, Response, NextFunction } from 'express';
-import type { ZodSchema } from 'zod';
+import type { ZodType } from 'zod';
 import { ZodError } from 'zod';
-import { ResponseHelper } from '../utils/response.js';
 
 /**
- * Middleware factory to validate request body, query, or params using Zod schema
+ * Middleware factory to validate request body, query, or params using a Zod schema.
+ * On success the parsed (and coerced) value replaces the original input.
  */
-export function validate(schema: ZodSchema, source: 'body' | 'query' | 'params' = 'body') {
+export function validate(schema: ZodType, source: 'body' | 'query' | 'params' = 'body') {
     return async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const data = req[source];
-            const validated = await schema.parseAsync(data);
-            req[source] = validated;
-            next();
-        } catch (error: any) {
-            if (error instanceof ZodError || error?.name === 'ZodError') {
-                const details = (error as any).errors.map((err: any) => ({
-                    field: err.path.join('.'),
-                    message: err.message,
-                }));
-                return ResponseHelper.validationError(res, details);
+            const validated = await schema.parseAsync(req[source]);
+
+            if (source === 'query') {
+                // Express 5 exposes req.query through a getter; define an own property instead.
+                Object.defineProperty(req, 'query', {
+                    value: validated,
+                    writable: true,
+                    configurable: true,
+                    enumerable: true,
+                });
+            } else {
+                req[source] = validated;
             }
-            return ResponseHelper.serverError(res, 'Validation error');
+
+            return next();
+        } catch (error) {
+            if (error instanceof ZodError) {
+                const details = error.issues.map((issue) => ({
+                    field: issue.path.join('.'),
+                    message: issue.message,
+                }));
+                return res.status(400).json({
+                    success: false,
+                    error: 'Validation failed',
+                    code: 'VALIDATION_ERROR',
+                    details,
+                });
+            }
+            return next(error);
         }
     };
 }
 
-/**
- * Validate request body
- */
-export const validateBody = (schema: ZodSchema) => validate(schema, 'body');
-
-/**
- * Validate query parameters
- */
-export const validateQuery = (schema: ZodSchema) => validate(schema, 'query');
-
-/**
- * Validate URL parameters
- */
-export const validateParams = (schema: ZodSchema) => validate(schema, 'params');
+export const validateBody = (schema: ZodType) => validate(schema, 'body');
+export const validateQuery = (schema: ZodType) => validate(schema, 'query');
+export const validateParams = (schema: ZodType) => validate(schema, 'params');

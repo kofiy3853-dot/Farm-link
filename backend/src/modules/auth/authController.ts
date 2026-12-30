@@ -1,25 +1,22 @@
-import type { Request, Response } from "express";
-import { authservice } from "./authService.js";
+﻿import type { Request, Response } from 'express';
+import { authservice } from './authService.js';
+import { asyncHandler } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
 
 export class AuthController {
-    static async register(req:Request,res:Response){
-        try {
-            const {name,email,password,role} = req.body;
-            const user = await authservice.register(name,password,email,role);
-            res.status(201).json(user);
-        } catch (error) {
-            const message = error instanceof Error ? error.message : "Internal server error";
-            res.status(500).json({error: message});
-        }
-    }
-    static async login(req:Request,res:Response){
-        try {
-            const {email,password} = req.body;
-            const user = await authservice.login(email,password);
-            res.status(200).json(user);
-        } catch (error) {
-            const message = error instanceof Error ? error.message : "Internal server error";
-            res.status(500).json({error: message});
-        }
-    }
+    static register = asyncHandler(async (req: Request, res: Response) => {
+        const result = await authservice.register(req.body);
+        res.status(201).json(result);
+    });
+
+    static login = asyncHandler(async (req: Request, res: Response) => {
+        const { email, password } = req.body;
+        const result = await authservice.login(email, password);
+        res.status(200).json(result);
+    });
+
+    static me = asyncHandler(async (req: Request, res: Response) => {
+        const result = await authservice.getCurrentUser(currentUser(req).id);
+        res.status(200).json(result);
+    });
 }

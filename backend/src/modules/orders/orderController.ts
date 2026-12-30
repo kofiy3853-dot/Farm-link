@@ -1,139 +1,63 @@
-import type { Request, Response } from "express";
-import { OrderService } from "./orderService.js";
+import type { Request, Response } from 'express';
+import { OrderStatus } from '@prisma/client';
+import { OrderService, type CreateOrderInput, type QuoteOrderInput } from './orderService.js';
+import { asyncHandler } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
+import { getPaginationParams } from '../../utils/pagination.js';
 
 export class OrderController {
-  static async create(req: Request, res: Response) {
-    try {
-      const { productId, quantity, paymentMethod, logisticsPartner, deliveryCost, deliveryRegion, isRecurring, recurringInterval } = req.body;
-      // @ts-ignore
-      const customerId = req.user.id;
+    static quote = asyncHandler(async (req: Request, res: Response) => {
+        const quote = await OrderService.quoteOrder(currentUser(req), req.body as QuoteOrderInput);
+        res.json(quote);
+    });
 
-      const order = await OrderService.createOrder(
-        customerId,
-        productId,
-        parseInt(quantity),
-        paymentMethod,
-        logisticsPartner,
-        deliveryCost ? parseFloat(deliveryCost) : 0,
-        deliveryRegion,
-        isRecurring || false,
-        recurringInterval || null
-      );
-      res.status(201).json(order);
-    } catch (error: any) {
-      console.error("ORDER CREATE ERROR:", error);
-      res.status(400).json({ error: error.message });
-    }
-  }
+    static create = asyncHandler(async (req: Request, res: Response) => {
+        const order = await OrderService.createOrder(currentUser(req), req.body as CreateOrderInput);
+        res.status(201).json(order);
+    });
 
-  static async getCustomerOrders(req: Request, res: Response) {
-    try {
-      // @ts-ignore
-      const customerId = req.user.id;
-      const orders = await OrderService.getCustomerOrders(customerId);
-      res.json(orders);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
-    }
-  }
+    static getCustomerOrders = asyncHandler(async (req: Request, res: Response) => {
+        const orders = await OrderService.getCustomerOrders(currentUser(req).id);
+        res.json(orders);
+    });
 
-  static async getFarmerOrders(req: Request, res: Response) {
-    try {
-      // @ts-ignore
-      const farmerId = req.user.id;
-      const orders = await OrderService.getFarmerOrders(farmerId);
-      res.json(orders);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
-    }
-  }
+    static getFarmerOrders = asyncHandler(async (req: Request, res: Response) => {
+        const orders = await OrderService.getFarmerOrders(currentUser(req).id);
+        res.json(orders);
+    });
 
-  static async updateStatus(req: Request, res: Response) {
-    try {
-      const id = req.params.id;
-      const rawStatus = req.body.status;
+    static updateStatus = asyncHandler(async (req: Request, res: Response) => {
+        const { status, logisticsPartner } = req.body as { status: OrderStatus; logisticsPartner?: string };
+        const order = await OrderService.updateOrderStatus(req.params.id as string, status, currentUser(req), { logisticsPartner });
+        res.json(order);
+    });
 
-      if (!id) {
-        return res.status(400).json({ error: "Order id is required" });
-      }
+    static getById = asyncHandler(async (req: Request, res: Response) => {
+        const order = await OrderService.getOrderById(req.params.id as string, currentUser(req));
+        res.json(order);
+    });
 
-      const allowedStatuses = [
-        "pending",
-        "processing",
-        "packed",
-        "shipped",
-        "delivered",
-        "completed",
-        "cancelled",
-        "disputed",
-      ] as const;
+    static cancel = asyncHandler(async (req: Request, res: Response) => {
+        const order = await OrderService.cancelOrder(req.params.id as string, currentUser(req));
+        res.json(order);
+    });
 
-      if (
-        typeof rawStatus !== "string" ||
-        !allowedStatuses.some((s) => s === rawStatus)
-      ) {
-        return res.status(400).json({ error: "Invalid status" });
-      }
+    static getAll = asyncHandler(async (req: Request, res: Response) => {
+        const page = Number(req.query.page) || 1;
+        const limit = Number(req.query.limit) || 20;
+        const { page: validPage, limit: validLimit, skip } = getPaginationParams(page, limit);
 
-      const status = rawStatus as (typeof allowedStatuses)[number];
-      const order = await OrderService.updateOrderStatus(id, status);
-      res.json(order);
-    } catch (error: any) {
-      res.status(400).json({ error: error.message });
-    }
-  }
+        const { orders, total } = await OrderService.getAllOrders(skip, validLimit);
 
-  static async getById(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      if (!id) {
-        return res.status(400).json({ error: "Order ID is required" });
-      }
-      const order = await OrderService.getOrderById(id);
-
-      if (!order) {
-        return res.status(404).json({ error: "Order not found" });
-      }
-
-      res.json(order);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
-    }
-  }
-
-  static async cancel(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      if (!id) {
-        return res.status(400).json({ error: "Order ID is required" });
-      }
-      const order = await OrderService.cancelOrder(id);
-      res.json(order);
-    } catch (error: any) {
-      res.status(400).json({ error: error.message });
-    }
-  }
-
-  static async getAll(req: Request, res: Response) {
-    try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 10;
-      const skip = (page - 1) * limit;
-
-      const { orders, total } = await OrderService.getAllOrders(skip, limit);
-
-      res.json({
-        success: true,
-        data: orders,
-        pagination: {
-          page,
-          limit,
-          total,
-          totalPages: Math.ceil(total / limit),
-        },
-      });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
-    }
-  }
+        res.json({
+            success: true,
+            data: orders,
+            pagination: {
+                page: validPage,
+                limit: validLimit,
+                total,
+                totalPages: Math.ceil(total / validLimit),
+            },
+        });
+    });
 }

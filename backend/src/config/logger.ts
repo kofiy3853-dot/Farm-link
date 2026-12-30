@@ -1,49 +1,48 @@
+import fs from 'fs';
+import path from 'path';
 import winston from 'winston';
+import { env } from './env.js';
 
 const { combine, timestamp, printf, colorize, errors } = winston.format;
 
-// Custom log format
-const logFormat = printf(({ level, message, timestamp, stack }) => {
-    return `${timestamp} [${level}]: ${stack || message}`;
+const logFormat = printf(({ level, message, timestamp: ts, stack }) => {
+    return `${ts} [${level}]: ${stack || message}`;
 });
 
-// Create logger instance
-export const logger = winston.createLogger({
-    level: process.env.LOG_LEVEL || 'info',
-    format: combine(
-        errors({ stack: true }),
-        timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
-        logFormat
-    ),
-    transports: [
-        // Console transport for development
-        new winston.transports.Console({
-            format: combine(
-                colorize(),
-                logFormat
-            ),
-        }),
-        // File transport for errors
-        new winston.transports.File({
-            filename: 'logs/error.log',
-            level: 'error',
-            maxsize: 5242880, // 5MB
-            maxFiles: 5,
-        }),
-        // File transport for all logs
-        new winston.transports.File({
-            filename: 'logs/combined.log',
-            maxsize: 5242880, // 5MB
-            maxFiles: 5,
-        }),
-    ],
-});
+const transports: winston.transport[] = [
+    // stdout always: container platforms (Render, Docker) collect logs from stdout.
+    new winston.transports.Console({
+        format: combine(colorize(), logFormat),
+    }),
+];
 
-// If in production, don't log to console
-if (process.env.NODE_ENV === 'production') {
-    if (logger.transports[0]) {
-        logger.remove(logger.transports[0] as any);
+// File logging is only useful locally; production filesystems are ephemeral.
+if (!env.isProduction) {
+    try {
+        const logDir = path.resolve(process.cwd(), 'logs');
+        if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+        transports.push(
+            new winston.transports.File({
+                filename: path.join(logDir, 'error.log'),
+                level: 'error',
+                maxsize: 5 * 1024 * 1024,
+                maxFiles: 5,
+            }),
+            new winston.transports.File({
+                filename: path.join(logDir, 'combined.log'),
+                maxsize: 5 * 1024 * 1024,
+                maxFiles: 5,
+            })
+        );
+    } catch {
+        // Never crash the app because the log directory is not writable.
     }
 }
+
+export const logger = winston.createLogger({
+    level: env.logLevel,
+    format: combine(errors({ stack: true }), timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }), logFormat),
+    transports,
+});
 
 export default logger;

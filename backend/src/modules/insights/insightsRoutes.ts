@@ -1,20 +1,23 @@
 import { Router } from 'express';
+import { Role } from '@prisma/client';
 import { InsightsController } from './insightsController.js';
-import { authenticate } from '../../middlewares/authMiddleware.js';
+import { authenticate, optionalAuthenticate, requireRole } from '../../middlewares/authMiddleware.js';
+import { aiLimiter } from '../../middlewares/rateLimitMiddleware.js';
+import { validateBody } from '../../middlewares/validationMiddleware.js';
+import { chatWithNanaSchema } from '../../utils/validators.js';
 
 const router = Router();
 
-// Everyone can view market trends & heatmaps
+// Public market data
 router.get('/market', InsightsController.getMarketIntelligence);
 router.get('/heatmap', InsightsController.getRegionalHeatmap);
-
-// Public homepage stats
 router.get('/homepage-stats', InsightsController.getHomepageStats);
+router.get('/predict/prices', InsightsController.getPriceForecast);
 
-// Admin-only intelligence dashboard
-router.get('/admin-status', authenticate, InsightsController.getAdminEcosystemStatus);
+// Admin-only intelligence dashboard (contains platform totals)
+router.get('/admin-status', authenticate, requireRole([Role.ADMIN]), InsightsController.getAdminEcosystemStatus);
 
-// ASK FARM AI Chat
-router.post('/chat', InsightsController.chatWithNana);
+// AI assistant: supports both logged-in users (with role context) and marketplace guests.
+router.post('/chat', optionalAuthenticate, aiLimiter, validateBody(chatWithNanaSchema), InsightsController.chatWithNana);
 
 export default router;

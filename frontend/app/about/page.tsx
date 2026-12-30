@@ -19,7 +19,7 @@ export default function AboutPage() {
                 <div style={{ flex: '1 1 400px' }}>
                     <h2 className="heading-2" style={{ marginBottom: '1.5rem' }}>The Problem</h2>
                     <p style={{ color: 'var(--text-muted)', lineHeight: '1.8', marginBottom: '1.5rem', fontSize: '1.05rem' }}>
-                        The traditional agricultural supply chain is dominated by middlemen. Grocers, distributors, and logistics firms often extract up to 80% of the final retail price of produce, leaving farmers struggling to maintain sustainable margins while consumers pay inflated prices for food that may have spent weeks in transit.
+                        The traditional agricultural supply chain is dominated by middlemen. Grocers, distributors, and logistics firms often take a large share of the final retail price of produce, leaving farmers struggling to maintain sustainable margins while consumers pay inflated prices for food that may have spent weeks in transit.
                     </p>
                     <p style={{ color: 'var(--text-muted)', lineHeight: '1.8', fontSize: '1.05rem' }}>
                         This system is not only economically inefficient but also heavily damaging to the environment due to excessive long-haul transportation of perishable goods.
@@ -31,7 +31,7 @@ export default function AboutPage() {
                         By building a unified digital marketplace paired with an optimized last-mile logistics network, FarmLink allows buyers (from families to large restaurant groups) to purchase directly from local farms.
                     </p>
                     <p style={{ color: 'var(--text-muted)', lineHeight: '1.8', fontSize: '1.05rem' }}>
-                        Farmers set their own prices and keep 90% of the revenue. Buyers receive fresher food, often harvested the very same day, typically at a lower cost than major supermarket chains.
+                        Farmers set their own prices and keep the sale price minus a platform commission on completed orders. Buyers receive fresher food, often harvested the very same day, typically at a lower cost than major supermarket chains.
                     </p>
                 </div>
             </div>

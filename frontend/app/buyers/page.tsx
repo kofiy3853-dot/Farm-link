@@ -10,7 +10,7 @@ export default function BuyersPage() {
             <div style={{ textAlign: 'center', marginBottom: '4rem', marginTop: '2rem' }}>
                 <h1 className="heading-1" style={{ marginBottom: '1.5rem' }}>For Buyers</h1>
                 <p className="text-muted" style={{ maxWidth: '700px', margin: '0 auto', fontSize: '1.25rem', lineHeight: '1.6' }}>
-                    Join thousands of restaurants, markets, and individuals sourcing the freshest, highest-quality produce directly from local farmers.
+                    Source produce directly from local farmers — restaurants, markets and households buying at wholesale or retail quantities.
                 </p>
             </div>
 
@@ -20,7 +20,7 @@ export default function BuyersPage() {
                         <Search size={32} />
                     </div>
                     <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '1rem', color: 'var(--text-main)' }}>Traceable Sourcing</h3>
-                    <p style={{ color: 'var(--text-muted)', lineHeight: '1.6' }}>Every product lists its exact origin. Know your farmer, know your food.</p>
+                    <p style={{ color: 'var(--text-muted)', lineHeight: '1.6' }}>Every product lists its growing region and the farmer who grew it.</p>
                 </div>
 
                 <div className="glass-card" style={{ padding: '2rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>

@@ -2,41 +2,50 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Loader2, Activity, ShieldAlert, TrendingUp, Users, Package } from 'lucide-react';
+import { Loader2, Activity, TrendingUp, Users, Package, Scale } from 'lucide-react';
 import {
     AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-    RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar
+    BarChart, Bar, Cell
 } from 'recharts';
 import api from '@/lib/api';
 
-const GROWTH_FORECAST = [
-    { month: 'Jan', revenue: 4000, projected: 4100 },
-    { month: 'Feb', revenue: 3000, projected: 3500 },
-    { month: 'Mar', revenue: 5000, projected: 5500 },
-    { month: 'Apr', revenue: null, projected: 6500 },
-    { month: 'May', revenue: null, projected: 7200 },
-    { month: 'Jun', revenue: null, projected: 8500 },
-];
+/* Dispute statuses are stored as free-form strings; map the known set to labels. */
+const DISPUTE_LABELS: Record<string, string> = {
+    OPEN: 'Open',
+    UNDER_REVIEW: 'Under review',
+    RESOLVED_REFUND: 'Resolved (refund)',
+    RESOLVED_RELEASE: 'Resolved (release)',
+};
 
-const RISK_PATTERNS = [
-    { subject: 'Fake Listings', A: 120, fullMark: 150 },
-    { subject: 'Escrow Disputes', A: 98, fullMark: 150 },
-    { subject: 'Logistics Delays', A: 86, fullMark: 150 },
-    { subject: 'Payment Fraud', A: 40, fullMark: 150 },
-    { subject: 'Account Takeovers', A: 25, fullMark: 150 },
-];
+const DISPUTE_COLORS: Record<string, string> = {
+    OPEN: '#ef4444',
+    UNDER_REVIEW: '#f59e0b',
+    RESOLVED_REFUND: '#3b82f6',
+    RESOLVED_RELEASE: '#10b981',
+};
 
 export default function AdminIntelligenceDashboard() {
     const [data, setData] = useState<any>(null);
+    const [revenueTrend, setRevenueTrend] = useState<any[]>([]);
+    const [disputes, setDisputes] = useState<any[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
 
     useEffect(() => {
         const fetchAdminStatus = async () => {
             try {
-                const res = await api.get('/insights/admin-status');
-                setData(res.data);
+                // Admin-only endpoints; each requires the ADMIN role server-side.
+                const [status, analytics, disputeRes] = await Promise.all([
+                    api.get('/insights/admin-status'),
+                    api.get('/admin/analytics'),
+                    api.get('/disputes/admin/all'),
+                ]);
+                setData(status.data);
+                setRevenueTrend(Array.isArray(analytics.data?.revenueTrend) ? analytics.data.revenueTrend : []);
+                setDisputes(Array.isArray(disputeRes.data) ? disputeRes.data : []);
             } catch (error) {
                 console.error('Failed to fetch admin intelligence', error);
+                setLoadError('Failed to load admin intelligence. Ensure you have admin access.');
             } finally {
                 setIsLoading(false);
             }
@@ -52,11 +61,28 @@ export default function AdminIntelligenceDashboard() {
         );
     }
 
-    if (!data) return (
-        <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>
-            Failed to load Admin Intelligence Dashboard. Ensure you have admin access.
-        </div>
-    );
+    if (!data) {
+        return (
+            <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>
+                {loadError ?? 'Failed to load Admin Intelligence Dashboard. Ensure you have admin access.'}
+            </div>
+        );
+    }
+
+    /* Real dispute counts grouped by status — no modelled or synthetic values. */
+    const disputeCounts = new Map<string, number>();
+    for (const d of disputes) {
+        const key = String(d.status ?? 'UNKNOWN');
+        disputeCounts.set(key, (disputeCounts.get(key) ?? 0) + 1);
+    }
+    const disputeSeries = Array.from(disputeCounts.entries()).map(([status, count]) => ({
+        status,
+        label: DISPUTE_LABELS[status] ?? status,
+        count,
+        color: DISPUTE_COLORS[status] ?? '#64748b',
+    }));
+
+    const hasRevenue = revenueTrend.length > 0;
 
     return (
         <div className="animate-fade-in" style={{ padding: '2rem', maxWidth: '1400px', margin: '0 auto', width: '100%' }}>
@@ -67,14 +93,8 @@ export default function AdminIntelligenceDashboard() {
                     <Activity size={36} color="#3b82f6" />
                     <div>
                         <h1 className="heading-2">FarmLink Ecosystem Health</h1>
-                        <p className="text-muted" style={{ marginTop: '0.25rem' }}>Administrative intelligence and forecasted growth patterns.</p>
+                        <p className="text-muted" style={{ marginTop: '0.25rem' }}>Live platform totals, order revenue and dispute load.</p>
                     </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Ecosystem Health Score</p>
-                    <span style={{ fontSize: '2.5rem', fontWeight: 800, color: data.ecosystemHealthScore > 80 ? '#10b981' : '#f59e0b' }}>
-                        {data.ecosystemHealthScore} <span style={{ fontSize: '1rem', color: 'var(--text-muted)' }}>/ 100</span>
-                    </span>
                 </div>
             </div>
 
@@ -86,7 +106,7 @@ export default function AdminIntelligenceDashboard() {
                     </div>
                     <div>
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Total Network Users</p>
-                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>{data.userCount} <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-muted)' }}>Active</span></h3>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>{data.userCount} <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-muted)' }}>Registered</span></h3>
                     </div>
                 </div>
 
@@ -96,7 +116,7 @@ export default function AdminIntelligenceDashboard() {
                     </div>
                     <div>
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Lifetime Orders</p>
-                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>{data.orderCount} <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-muted)' }}>Processed</span></h3>
+                        <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>{data.orderCount} <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-muted)' }}>Placed</span></h3>
                     </div>
                 </div>
 
@@ -105,7 +125,7 @@ export default function AdminIntelligenceDashboard() {
                         <TrendingUp size={28} />
                     </div>
                     <div>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Total Escrow Processed</p>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Completed Order Value</p>
                         <h3 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-main)' }}>₵ {(data.totalRevenue || 0).toLocaleString()}</h3>
                     </div>
                 </div>
@@ -114,59 +134,67 @@ export default function AdminIntelligenceDashboard() {
             {/* Charts */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(500px, 1fr))', gap: '2rem' }}>
 
-                {/* Growth Forecast */}
+                {/* Real revenue trend */}
                 <div className="glass-card" style={{ padding: '2rem', height: '400px', display: 'flex', flexDirection: 'column' }}>
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <TrendingUp size={18} color="#3b82f6" /> Platform Growth Forecast
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <TrendingUp size={18} color="#3b82f6" /> Order Value — Last 30 Days
                     </h3>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
+                        Actual recorded order value per day. No forecast is shown.
+                    </p>
                     <div style={{ flex: 1, minHeight: 0 }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={GROWTH_FORECAST} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                                <defs>
-                                    <linearGradient id="colorRevI" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                                    </linearGradient>
-                                    <linearGradient id="colorProjI" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3} />
-                                        <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
-                                    </linearGradient>
-                                </defs>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                                <XAxis dataKey="month" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                                <YAxis stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                                <Tooltip contentStyle={{ backgroundColor: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
-                                <Area type="monotone" dataKey="projected" stroke="#8b5cf6" strokeDasharray="5 5" fillOpacity={1} fill="url(#colorProjI)" />
-                                <Area type="monotone" dataKey="revenue" stroke="#3b82f6" fillOpacity={1} fill="url(#colorRevI)" />
-                            </AreaChart>
-                        </ResponsiveContainer>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '2rem', marginTop: '1rem' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#3b82f6' }} /> Actual Revenue
-                        </span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#8b5cf6' }} /> AI Projected
-                        </span>
+                        {hasRevenue ? (
+                            <ResponsiveContainer width="100%" height="100%">
+                                <AreaChart data={revenueTrend} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                                    <defs>
+                                        <linearGradient id="colorRevI" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
+                                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                                        </linearGradient>
+                                    </defs>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
+                                    <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                                    <YAxis stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                                    <Tooltip contentStyle={{ backgroundColor: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
+                                    <Area type="monotone" dataKey="revenue" stroke="#3b82f6" fillOpacity={1} fill="url(#colorRevI)" />
+                                </AreaChart>
+                            </ResponsiveContainer>
+                        ) : (
+                            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.9rem', textAlign: 'center' }}>
+                                No orders were placed in the last 30 days.
+                            </div>
+                        )}
                     </div>
                 </div>
 
-                {/* Fraud Risk Radar */}
+                {/* Real dispute counts */}
                 <div className="glass-card" style={{ padding: '2rem', height: '400px', display: 'flex', flexDirection: 'column' }}>
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <ShieldAlert size={18} color="#f97316" /> Fraud & Risk Patterns
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <Scale size={18} color="#f97316" /> Disputes by Status
                     </h3>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>AI analysis of anomaly events across the marketplace.</p>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
+                        Actual counts from raised disputes across the marketplace.
+                    </p>
                     <div style={{ flex: 1, minHeight: 0 }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                            <RadarChart cx="50%" cy="50%" outerRadius="70%" data={RISK_PATTERNS}>
-                                <PolarGrid stroke="rgba(255,255,255,0.1)" />
-                                <PolarAngleAxis dataKey="subject" tick={{ fill: 'var(--text-muted)', fontSize: 12 }} />
-                                <PolarRadiusAxis angle={30} domain={[0, 150]} tick={false} axisLine={false} />
-                                <Radar name="Incidents" dataKey="A" stroke="#f97316" fill="#fb923c" fillOpacity={0.5} />
-                                <Tooltip contentStyle={{ backgroundColor: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
-                            </RadarChart>
-                        </ResponsiveContainer>
+                        {disputeSeries.length > 0 ? (
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={disputeSeries} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
+                                    <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                                    <YAxis stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
+                                    <Tooltip contentStyle={{ backgroundColor: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} />
+                                    <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                                        {disputeSeries.map((entry, index) => (
+                                            <Cell key={index} fill={entry.color} />
+                                        ))}
+                                    </Bar>
+                                </BarChart>
+                            </ResponsiveContainer>
+                        ) : (
+                            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.9rem', textAlign: 'center' }}>
+                                No disputes have been raised.
+                            </div>
+                        )}
                     </div>
                 </div>
 

@@ -1,35 +1,49 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Archive, Filter, LogOut } from 'lucide-react';
+import { Archive, Filter, LogOut, X, Plus, Calendar, RefreshCw } from 'lucide-react';
 import api from '@/lib/api';
 import toast, { Toaster } from 'react-hot-toast';
+
+interface InventoryOwner {
+    id: string;
+    name?: string;
+    email?: string;
+}
 
 interface InventoryItem {
     id: string;
     warehouseId: string;
     ownerId: string;
+    owner?: InventoryOwner;
     productName: string;
     quantityMT: number;
     storedAt: string;
-    expiryDate?: string;
+    expiryDate?: string | null;
     status: 'STORED' | 'DISPATCHED';
 }
 
-interface Warehouse {
+interface WarehouseHub {
     id: string;
     name: string;
     totalCapacityMT: number;
     usedCapacityMT: number;
+    inventories?: InventoryItem[];
 }
-
-import { Suspense } from 'react';
 
 export default function InventoryLogsPage() {
     return (
-        <Suspense fallback={<div className="p-8 text-center"><div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto"></div></div>}>
+        <Suspense
+            fallback={
+                <div className="wh-page" style={{ padding: '3rem', textAlign: 'center' }}>
+                    <div style={{ width: 40, height: 40, border: '4px solid rgba(59,130,246,0.2)', borderTopColor: '#3b82f6', borderRadius: '50%', margin: '0 auto' }} className="animate-spin" />
+                    <p style={{ color: 'var(--text-muted)', marginTop: '1rem' }}>Loading inventory…</p>
+                </div>
+            }
+        >
             <InventoryLogsContent />
         </Suspense>
     );
@@ -39,268 +53,463 @@ function InventoryLogsContent() {
     const searchParams = useSearchParams();
     const hubParam = searchParams.get('hub');
 
-    const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-    const [selectedHub, setSelectedHub] = useState<string>(hubParam || '');
+    const [warehouses, setWarehouses] = useState<WarehouseHub[]>([]);
+    const [selectedHub, setSelectedHub] = useState<string>(hubParam || 'ALL');
+    const [statusFilter, setStatusFilter] = useState<'ALL' | 'STORED' | 'DISPATCHED'>('ALL');
     const [inventories, setInventories] = useState<InventoryItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isRefreshing, setIsRefreshing] = useState(false);
 
     const [isCheckingIn, setIsCheckingIn] = useState(false);
-    // Form fields for Checkin
-    const [ownerId, setOwnerId] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [busyItemId, setBusyItemId] = useState<string | null>(null);
+
+    // Form fields for Check-in
+    const [checkInHubId, setCheckInHubId] = useState('');
+    const [ownerIdentifier, setOwnerIdentifier] = useState('');
     const [productName, setProductName] = useState('');
     const [quantityMT, setQuantityMT] = useState('');
+    const [expiryDate, setExpiryDate] = useState('');
 
-    useEffect(() => {
-        fetchData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+    const applyWarehousePayload = useCallback((data: WarehouseHub[], preferredHub?: string | null) => {
+        setWarehouses(data);
+        const allInventories = data
+            .flatMap((w) => w.inventories ?? [])
+            .sort((a, b) => new Date(b.storedAt).getTime() - new Date(a.storedAt).getTime());
+        setInventories(allInventories);
+
+        if (preferredHub && data.some((w) => w.id === preferredHub)) {
+            setSelectedHub(preferredHub);
+        }
     }, []);
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async (quiet = false) => {
+        if (quiet) setIsRefreshing(true);
         try {
             const res = await api.get('/warehouses/me');
-            const data = res.data;
-            setWarehouses(data);
-
-            // Extract all inventories and flatten
-            let allInventories: InventoryItem[] = [];
-            data.forEach((w: any) => {
-                allInventories = [...allInventories, ...w.inventories];
-            });
-
-            setInventories(allInventories.sort((a, b) => new Date(b.storedAt).getTime() - new Date(a.storedAt).getTime()));
-
-            if (!selectedHub && data.length > 0 && !hubParam) {
-                setSelectedHub(data[0].id);
-            }
+            const data: WarehouseHub[] = Array.isArray(res.data) ? res.data : [];
+            applyWarehousePayload(data);
         } catch {
-            toast.error("Failed to load inventory data");
+            toast.error('Failed to load inventory data');
         } finally {
             setIsLoading(false);
+            setIsRefreshing(false);
         }
+    }, [applyWarehousePayload]);
+
+    useEffect(() => {
+        let alive = true;
+        api.get('/warehouses/me')
+            .then((res) => {
+                if (!alive) return;
+                const data: WarehouseHub[] = Array.isArray(res.data) ? res.data : [];
+                applyWarehousePayload(data, hubParam);
+            })
+            .catch(() => {
+                if (alive) toast.error('Failed to load inventory data');
+            })
+            .finally(() => {
+                if (alive) setIsLoading(false);
+            });
+        return () => { alive = false; };
+    }, [applyWarehousePayload, hubParam]);
+
+    const openCheckInModal = () => {
+        const defaultHub =
+            selectedHub && selectedHub !== 'ALL'
+                ? selectedHub
+                : warehouses[0]?.id || '';
+        setCheckInHubId(defaultHub);
+        setOwnerIdentifier('');
+        setProductName('');
+        setQuantityMT('');
+        setExpiryDate('');
+        setIsCheckingIn(true);
     };
 
     const handleDispatch = async (warehouseId: string, inventoryId: string) => {
-        if (!window.confirm("Confirm dispatch of this inventory lot? This will free up warehouse capacity.")) return;
-
+        if (!window.confirm('Confirm dispatch of this inventory lot? This will free up warehouse capacity.')) return;
+        setBusyItemId(inventoryId);
         try {
             await api.put(`/warehouses/${warehouseId}/inventory/${inventoryId}/dispatch`);
-            toast.success("Inventory dispatched successfully.");
-            fetchData();
+            toast.success('Inventory dispatched successfully.');
+            await fetchData(true);
         } catch (error: any) {
-            toast.error(error.response?.data?.error || "Failed to dispatch inventory");
+            toast.error(error.response?.data?.error || 'Failed to dispatch inventory');
+        } finally {
+            setBusyItemId(null);
         }
     };
 
     const handleCheckIn = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!checkInHubId) {
+            toast.error('Select a storage hub first.');
+            return;
+        }
+        const qty = parseFloat(quantityMT);
+        if (!Number.isFinite(qty) || qty <= 0) {
+            toast.error('Enter a valid quantity in MT.');
+            return;
+        }
+
+        const trimmedOwner = ownerIdentifier.trim();
+        const isObjectId = /^[0-9a-fA-F]{24}$/.test(trimmedOwner);
+        const ownerPayload = trimmedOwner
+            ? isObjectId
+                ? { ownerId: trimmedOwner }
+                : { ownerEmail: trimmedOwner }
+            : {};
+
+        setIsSubmitting(true);
         try {
-            await api.post(`/warehouses/${selectedHub}/inventory`, {
-                ownerId,
-                productName,
-                quantityMT: parseFloat(quantityMT)
+            await api.post(`/warehouses/${checkInHubId}/inventory`, {
+                ...ownerPayload,
+                productName: productName.trim(),
+                quantityMT: qty,
+                ...(expiryDate ? { expiryDate } : {}),
             });
-            toast.success("Inventory registered successfully.");
+            toast.success('Inventory lot checked in!');
             setIsCheckingIn(false);
-            setOwnerId('');
-            setProductName('');
-            setQuantityMT('');
-            fetchData();
+            await fetchData(true);
         } catch (error: any) {
-            toast.error(error.response?.data?.error || "Failed to check-in inventory");
+            toast.error(error.response?.data?.error || 'Failed to check-in inventory');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
-    // Filter inventories by hub if requested
-    const filteredInventories = selectedHub === 'ALL'
-        ? inventories
-        : inventories.filter(i => i.warehouseId === selectedHub);
+    const hubNames = useMemo(
+        () => new Map(warehouses.map((w) => [w.id, w.name])),
+        [warehouses]
+    );
 
-    if (isLoading) return <div className="p-8 text-center"><div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto"></div></div>;
+    const filteredInventories = useMemo(() => {
+        return inventories.filter((item) => {
+            if (selectedHub !== 'ALL' && item.warehouseId !== selectedHub) return false;
+            if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
+            return true;
+        });
+    }, [inventories, selectedHub, statusFilter]);
 
-    const currentHub = warehouses.find(w => w.id === selectedHub);
+    if (isLoading) {
+        return (
+            <div className="wh-page" style={{ padding: '3rem', textAlign: 'center' }}>
+                <div style={{ width: 40, height: 40, border: '4px solid rgba(59,130,246,0.2)', borderTopColor: '#3b82f6', borderRadius: '50%', margin: '0 auto' }} className="animate-spin" />
+                <p style={{ color: 'var(--text-muted)', marginTop: '1rem' }}>Loading inventory…</p>
+            </div>
+        );
+    }
+
+    const currentHub = warehouses.find((w) => w.id === selectedHub);
+    const checkInHub = warehouses.find((w) => w.id === checkInHubId);
 
     return (
-        <div className="container mx-auto px-8 py-8 animate-fade-in max-w-7xl">
+        <div className="wh-page animate-fade-in">
             <Toaster position="top-right" />
 
-            <div className="flex justify-between items-end mb-8">
+            <div className="wh-header">
                 <div>
-                    <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-indigo-500 bg-clip-text text-transparent">Inventory Logs</h1>
-                    <p className="text-muted mt-2">Track Check-ins, dispatch statuses, and storage times.</p>
+                    <p className="wh-eyebrow">StorageOS</p>
+                    <h1 className="wh-title">Inventory Logs</h1>
+                    <p className="wh-subtitle">Track check-ins, dispatch statuses, and storage capacities.</p>
                 </div>
-                <button
-                    onClick={() => setIsCheckingIn(true)}
-                    className="btn-primary flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
-                    disabled={!selectedHub || selectedHub === 'ALL'}
-                >
-                    <Archive size={18} /> Check-in Inventory Lot
-                </button>
-            </div>
-
-            {/* Filters */}
-            <div className="glass-card mb-8 flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-2 text-slate-600 font-medium">
-                        <Filter size={18} />
-                        Filter Hub:
-                    </div>
-                    <select
-                        aria-label="Filter by Hub"
-                        title="Filter by Hub"
-                        className="input-field max-w-xs"
-                        value={selectedHub}
-                        onChange={(e) => setSelectedHub(e.target.value)}
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                        type="button"
+                        onClick={() => void fetchData(true)}
+                        disabled={isRefreshing}
+                        className="btn-secondary"
                     >
-                        <option value="ALL">All Hubs & Silos</option>
-                        {warehouses.map(w => (
-                            <option key={w.id} value={w.id}>{w.name}</option>
-                        ))}
-                    </select>
+                        <RefreshCw size={15} className={isRefreshing ? 'animate-spin' : ''} />
+                        {isRefreshing ? 'Refreshing…' : 'Refresh'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={openCheckInModal}
+                        disabled={warehouses.length === 0}
+                        className="btn-primary"
+                        style={{ gap: '0.5rem', background: 'linear-gradient(135deg,#3b82f6,#4f46e5)', opacity: warehouses.length === 0 ? 0.5 : 1, cursor: warehouses.length === 0 ? 'not-allowed' : 'pointer' }}
+                    >
+                        <Plus size={17} /> Check-in Inventory Lot
+                    </button>
                 </div>
+            </div>
 
-                {currentHub && (
-                    <div className="flex items-center gap-4 text-sm font-medium">
-                        <span className="text-slate-500">Hub Capacity:</span>
-                        <div className="flex items-center gap-2">
-                            <span className="text-blue-600 bg-blue-50 px-3 py-1 rounded-full">{currentHub.usedCapacityMT.toFixed(1)} MT Used</span>
-                            <span className="text-slate-400">/</span>
-                            <span className="text-slate-600 bg-slate-100 px-3 py-1 rounded-full">{currentHub.totalCapacityMT.toFixed(1)} MT Total</span>
+            {warehouses.length === 0 ? (
+                <div className="glass-card" style={{ padding: '3rem 1.5rem', textAlign: 'center' }}>
+                    <Archive size={40} color="var(--text-muted)" style={{ margin: '0 auto 0.75rem', opacity: 0.45, display: 'block' }} />
+                    <p style={{ color: 'var(--text-muted)', margin: '0 0 1.25rem' }}>
+                        Register a storage hub before checking in inventory lots.
+                    </p>
+                    <Link href="/warehouse-dashboard" className="btn-primary" style={{ background: 'linear-gradient(135deg,#3b82f6,#4f46e5)' }}>
+                        Go to Capacity Dashboard
+                    </Link>
+                </div>
+            ) : (
+                <>
+                    {/* Filters */}
+                    <div className="glass-card" style={{ padding: '1rem 1.25rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: '1 1 260px' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>
+                                <Filter size={15} /> Hub:
+                            </span>
+                            <select
+                                aria-label="Filter by Hub"
+                                title="Filter by Hub"
+                                className="input-field"
+                                style={{ maxWidth: 260, padding: '0.55rem 0.85rem', fontSize: '0.88rem' }}
+                                value={selectedHub}
+                                onChange={(e) => setSelectedHub(e.target.value)}
+                            >
+                                <option value="ALL">All Hubs &amp; Silos ({warehouses.length})</option>
+                                {warehouses.map((w) => (
+                                    <option key={w.id} value={w.id}>{w.name}</option>
+                                ))}
+                            </select>
+
+                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                {(['ALL', 'STORED', 'DISPATCHED'] as const).map((status) => (
+                                    <button
+                                        key={status}
+                                        type="button"
+                                        onClick={() => setStatusFilter(status)}
+                                        style={{
+                                            padding: '0.35rem 0.75rem',
+                                            borderRadius: 999,
+                                            border: '1px solid rgba(255,255,255,0.1)',
+                                            fontSize: '0.75rem',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            background: statusFilter === status ? 'rgba(59,130,246,0.16)' : 'rgba(255,255,255,0.03)',
+                                            color: statusFilter === status ? '#93c5fd' : 'var(--text-muted)',
+                                        }}
+                                    >
+                                        {status === 'ALL' ? 'All' : status === 'STORED' ? 'Stored' : 'Dispatched'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {currentHub && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', fontWeight: 600 }}>
+                                <span style={{ color: 'var(--text-muted)' }}>Capacity:</span>
+                                <span style={{ padding: '0.25rem 0.65rem', borderRadius: 999, background: 'rgba(59,130,246,0.14)', color: '#93c5fd' }}>
+                                    {currentHub.usedCapacityMT.toFixed(1)} MT Used
+                                </span>
+                                <span style={{ color: 'var(--text-muted)' }}>/</span>
+                                <span style={{ padding: '0.25rem 0.65rem', borderRadius: 999, background: 'rgba(255,255,255,0.06)', color: 'var(--text-main)' }}>
+                                    {currentHub.totalCapacityMT.toFixed(1)} MT Total
+                                </span>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Inventory List */}
+                    <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+                        <div style={{ overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 740, textAlign: 'left' }}>
+                                <thead>
+                                    <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
+                                        {['Product / Owner', 'Hub', 'Volume', 'Stored / Expiry', 'Status', 'Actions'].map((h) => (
+                                            <th key={h} style={{ padding: '0.9rem 1rem', textAlign: h === 'Actions' ? 'right' : 'left', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                                                {h}
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredInventories.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={6} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                                No inventory records match the current filter.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        filteredInventories.map((item) => {
+                                            const busy = busyItemId === item.id;
+                                            const isStored = item.status === 'STORED';
+                                            return (
+                                                <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                                    <td style={{ padding: '1rem' }}>
+                                                        <div style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: '0.92rem' }}>
+                                                            {item.productName}
+                                                        </div>
+                                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                                                            {item.owner?.name
+                                                                ? `${item.owner.name}${item.owner.email ? ` (${item.owner.email})` : ''}`
+                                                                : `Owner ID: ${item.ownerId.slice(0, 8)}…`}
+                                                        </div>
+                                                    </td>
+                                                    <td style={{ padding: '1rem', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                                                        {hubNames.get(item.warehouseId) || 'Hub'}
+                                                    </td>
+                                                    <td style={{ padding: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                                                        {item.quantityMT} MT
+                                                    </td>
+                                                    <td style={{ padding: '1rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                                                        <div>{new Date(item.storedAt).toLocaleDateString()}</div>
+                                                        {item.expiryDate && (
+                                                            <div style={{ fontSize: '0.72rem', color: '#fbbf24', marginTop: '0.15rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                                                <Calendar size={11} /> Exp: {new Date(item.expiryDate).toLocaleDateString()}
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                    <td style={{ padding: '1rem' }}>
+                                                        <span
+                                                            style={{
+                                                                padding: '0.25rem 0.65rem',
+                                                                borderRadius: 999,
+                                                                fontSize: '0.68rem',
+                                                                fontWeight: 800,
+                                                                textTransform: 'uppercase',
+                                                                background: isStored ? 'rgba(59,130,246,0.14)' : 'rgba(255,255,255,0.06)',
+                                                                color: isStored ? '#93c5fd' : 'var(--text-muted)',
+                                                            }}
+                                                        >
+                                                            {isStored ? 'Stored' : 'Dispatched'}
+                                                        </span>
+                                                    </td>
+                                                    <td style={{ padding: '1rem', textAlign: 'right' }}>
+                                                        {isStored && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={busy}
+                                                                onClick={() => void handleDispatch(item.warehouseId, item.id)}
+                                                                className="btn-secondary"
+                                                                style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem', color: '#93c5fd', borderColor: 'rgba(59,130,246,0.3)' }}
+                                                            >
+                                                                <LogOut size={13} />
+                                                                {busy ? 'Dispatching…' : 'Dispatch'}
+                                                            </button>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
                         </div>
                     </div>
-                )}
-            </div>
+                </>
+            )}
 
-            {/* Inventory List */}
-            <div className="glass-card p-0 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                        <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-border">
-                            <tr>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Product / Commodity</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Volume</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Storage Date</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300">Status</th>
-                                <th className="p-4 font-semibold text-slate-600 dark:text-slate-300 text-right">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                            {filteredInventories.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="p-8 text-center text-muted">
-                                        No inventory records match the current filter.
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredInventories.map(item => (
-                                    <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
-                                        <td className="p-4">
-                                            <div className="flex flex-col">
-                                                <span className="font-bold text-slate-900 dark:text-white truncate max-w-xs">{item.productName}</span>
-                                                <span className="text-xs text-slate-500 font-medium">Owner ID: {item.ownerId.slice(0, 8)}...</span>
-                                            </div>
-                                        </td>
-                                        <td className="p-4 font-medium text-slate-700 dark:text-slate-300">
-                                            {item.quantityMT} MT
-                                        </td>
-                                        <td className="p-4 text-slate-600 dark:text-slate-300">
-                                            {new Date(item.storedAt).toLocaleDateString()}
-                                            <div className="text-xs text-slate-400 mt-0.5">{new Date(item.storedAt).toLocaleTimeString()}</div>
-                                        </td>
-                                        <td className="p-4">
-                                            {item.status === 'STORED' ? (
-                                                <span className="px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-blue-100 text-blue-700">
-                                                    Stored
-                                                </span>
-                                            ) : (
-                                                <span className="px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-slate-100 text-slate-500">
-                                                    Dispatched
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td className="p-4 text-right">
-                                            {item.status === 'STORED' && (
-                                                <button
-                                                    onClick={() => handleDispatch(item.warehouseId, item.id)}
-                                                    className="btn-outline border-blue-200 text-blue-700 hover:bg-blue-50 py-1.5 px-3 text-sm h-auto"
-                                                >
-                                                    <LogOut size={14} className="inline mr-1" />
-                                                    Dispatch
-                                                </button>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            {/* Checkin Modal */}
+            {/* Check-in Modal */}
             {isCheckingIn && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in p-4">
-                    <div className="glass-card w-full max-w-md bg-white dark:bg-slate-900 shadow-2xl">
-                        <h2 className="text-2xl font-bold mb-6 text-slate-900 dark:text-white flex items-center gap-2">
-                            <Archive className="text-blue-500" /> Check In Lot
-                        </h2>
-
-                        <div className="bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 p-3 rounded-lg text-sm mb-6 font-medium">
-                            Registering to: {currentHub?.name}
+                <div
+                    className="wh-modal-backdrop"
+                    onClick={(e) => { if (e.target === e.currentTarget && !isSubmitting) setIsCheckingIn(false); }}
+                >
+                    <div className="wh-modal animate-fade-in">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '1rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                <Archive size={20} color="#60a5fa" />
+                                <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+                                    Check In Inventory Lot
+                                </h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsCheckingIn(false)}
+                                disabled={isSubmitting}
+                                aria-label="Close modal"
+                                style={{ background: 'rgba(255,255,255,0.06)', border: 'none', color: 'var(--text-muted)', width: 34, height: 34, borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                                <X size={18} />
+                            </button>
                         </div>
 
-                        <form onSubmit={handleCheckIn} className="space-y-4">
+                        <form onSubmit={handleCheckIn} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Owner User UUID</label>
-                                <input
-                                    type="text"
+                                <label htmlFor="ci-hub" className="wh-label">Target Storage Hub *</label>
+                                <select
+                                    id="ci-hub"
                                     required
                                     className="input-field"
-                                    placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
-                                    value={ownerId}
-                                    onChange={e => setOwnerId(e.target.value)}
-                                />
-                                <p className="text-xs text-slate-500 mt-1">UUID of the Farmer or Buyer storing goods.</p>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Commodity / Produce Name</label>
-                                <input
-                                    type="text"
-                                    required
-                                    className="input-field"
-                                    placeholder="e.g. Maize (Yellow) - Premium Grade"
-                                    value={productName}
-                                    onChange={e => setProductName(e.target.value)}
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Volume Deposited (MT)</label>
-                                <input
-                                    type="number"
-                                    required
-                                    min="0.1"
-                                    step="0.01"
-                                    className="input-field"
-                                    placeholder="e.g. 15.5"
-                                    value={quantityMT}
-                                    onChange={e => setQuantityMT(e.target.value)}
-                                />
-                            </div>
-
-                            <div className="flex gap-3 mt-8 pt-4 border-t border-border">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsCheckingIn(false)}
-                                    className="btn-outline flex-1 py-3"
+                                    value={checkInHubId}
+                                    onChange={(e) => setCheckInHubId(e.target.value)}
                                 >
+                                    {warehouses.map((w) => (
+                                        <option key={w.id} value={w.id}>
+                                            {w.name} ({Math.max(0, w.totalCapacityMT - w.usedCapacityMT).toFixed(1)} MT free)
+                                        </option>
+                                    ))}
+                                </select>
+                                {checkInHub && (
+                                    <p style={{ fontSize: '0.75rem', color: '#93c5fd', margin: '0.35rem 0 0' }}>
+                                        Available space: {Math.max(0, checkInHub.totalCapacityMT - checkInHub.usedCapacityMT).toFixed(1)} MT of {checkInHub.totalCapacityMT.toFixed(1)} MT
+                                    </p>
+                                )}
+                            </div>
+
+                            <div>
+                                <label htmlFor="ci-owner" className="wh-label">Owner Email or User ID (optional)</label>
+                                <input
+                                    id="ci-owner"
+                                    type="text"
+                                    className="input-field"
+                                    placeholder="e.g. ama@gmail.com (leave blank for your own stock)"
+                                    value={ownerIdentifier}
+                                    onChange={(e) => setOwnerIdentifier(e.target.value)}
+                                />
+                                <p style={{ fontSize: '0.73rem', color: 'var(--text-muted)', margin: '0.3rem 0 0' }}>
+                                    Enter the farmer or buyer&apos;s FarmLink email (or 24-char User ID). Leave blank to record under your operator account.
+                                </p>
+                            </div>
+
+                            <div>
+                                <label htmlFor="ci-product" className="wh-label">Commodity / Produce Name *</label>
+                                <input
+                                    id="ci-product"
+                                    type="text"
+                                    required
+                                    minLength={2}
+                                    className="input-field"
+                                    placeholder="e.g. Maize (Yellow) - Grade A"
+                                    value={productName}
+                                    onChange={(e) => setProductName(e.target.value)}
+                                />
+                            </div>
+
+                            <div className="wh-modal-grid">
+                                <div>
+                                    <label htmlFor="ci-qty" className="wh-label">Volume Deposited (MT) *</label>
+                                    <input
+                                        id="ci-qty"
+                                        type="number"
+                                        required
+                                        min="0.1"
+                                        step="0.01"
+                                        className="input-field"
+                                        placeholder="e.g. 15.5"
+                                        value={quantityMT}
+                                        onChange={(e) => setQuantityMT(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="ci-expiry" className="wh-label">Expiry Date (optional)</label>
+                                    <input
+                                        id="ci-expiry"
+                                        type="date"
+                                        className="input-field"
+                                        value={expiryDate}
+                                        onChange={(e) => setExpiryDate(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                                <button type="button" onClick={() => setIsCheckingIn(false)} disabled={isSubmitting} className="btn-outline" style={{ flex: 1 }}>
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="btn-primary bg-blue-600 hover:bg-blue-700 flex-1 py-3"
+                                    disabled={isSubmitting}
+                                    className="btn-primary"
+                                    style={{ flex: 1, background: 'linear-gradient(135deg,#3b82f6,#4f46e5)', opacity: isSubmitting ? 0.7 : 1 }}
                                 >
-                                    Confirm Check-In
+                                    {isSubmitting ? 'Checking In…' : 'Confirm Check-In'}
                                 </button>
                             </div>
                         </form>

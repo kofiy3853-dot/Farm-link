@@ -1,35 +1,33 @@
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
+import { env } from '../config/env.js';
 
 const router = Router();
 
-router.get('/health', async (req, res) => {
+router.get('/health', async (_req, res) => {
     try {
-        // Check database connectivity
-        await prisma.$queryRaw`SELECT 1`;
+        // MongoDB does not support $queryRaw (that is a SQL-only API).
+        // A cheap indexed lookup is enough to prove the connection works.
+        await prisma.user.findFirst({ select: { id: true } });
 
-        const healthCheck = {
+        res.status(200).json({
             status: 'ok',
             timestamp: new Date().toISOString(),
             uptime: process.uptime(),
-            environment: process.env.NODE_ENV || 'development',
-            version: process.env.npm_package_version || '1.0.0',
+            environment: env.nodeEnv,
+            version: process.env.npm_package_version ?? '1.0.0',
             database: 'connected',
-        };
-
-        res.status(200).json(healthCheck);
-    } catch (error) {
-        const healthCheck = {
+        });
+    } catch {
+        // Never leak connection strings or driver messages from a public endpoint.
+        res.status(503).json({
             status: 'error',
             timestamp: new Date().toISOString(),
             uptime: process.uptime(),
-            environment: process.env.NODE_ENV || 'development',
-            version: process.env.npm_package_version || '1.0.0',
+            environment: env.nodeEnv,
+            version: process.env.npm_package_version ?? '1.0.0',
             database: 'disconnected',
-            error: error instanceof Error ? error.message : 'Unknown error',
-        };
-
-        res.status(503).json(healthCheck);
+        });
     }
 });
 

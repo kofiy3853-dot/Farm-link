@@ -1,18 +1,38 @@
-import { Router } from "express";
-import { LogisticsController } from "./logisticsController.js";
-import { authenticate } from "../../middlewares/authMiddleware.js";
-import { requireRole } from "../../middlewares/rbacMiddleware.js";
-import { Role } from "@prisma/client";
+import { Router } from 'express';
+import { Role } from '@prisma/client';
+import { LogisticsController } from './logisticsController.js';
+import { authenticate, requireRole } from '../../middlewares/authMiddleware.js';
+import { validateBody, validateParams } from '../../middlewares/validationMiddleware.js';
+import {
+    acceptRouteSchema,
+    objectIdParamsSchema,
+    updateLocationSchema,
+    updateRouteStatusSchema,
+} from '../../utils/validators.js';
 
 const router = Router();
 
-// Routes for Logistics Providers
-router.get("/available", authenticate, requireRole([Role.LOGISTICS]), LogisticsController.getAvailableRoutes);
-router.get("/me", authenticate, requireRole([Role.LOGISTICS]), LogisticsController.getMyRoutes);
-router.post("/:id/accept", authenticate, requireRole([Role.LOGISTICS]), LogisticsController.acceptRoute);
-router.put("/:id/status", authenticate, requireRole([Role.LOGISTICS]), LogisticsController.updateRouteStatus);
+router.use(authenticate, requireRole([Role.LOGISTICS]));
 
-// High-frequency live tracking ping
-router.put("/:id/location", authenticate, requireRole([Role.LOGISTICS]), LogisticsController.updateLocation);
+router.get('/available', LogisticsController.getAvailableRoutes);
+router.get('/me', LogisticsController.getMyRoutes);
+router.post(
+    '/:id/accept',
+    validateParams(objectIdParamsSchema),
+    validateBody(acceptRouteSchema),
+    LogisticsController.acceptRoute
+);
+router.put(
+    '/:id/status',
+    validateParams(objectIdParamsSchema),
+    validateBody(updateRouteStatusSchema),
+    LogisticsController.updateRouteStatus
+);
+router.put(
+    '/:id/location',
+    validateParams(objectIdParamsSchema),
+    validateBody(updateLocationSchema),
+    LogisticsController.updateLocation
+);
 
 export default router;

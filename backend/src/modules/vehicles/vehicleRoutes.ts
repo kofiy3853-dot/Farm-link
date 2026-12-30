@@ -1,15 +1,26 @@
-import { Router } from "express";
-import { VehicleController } from "./vehicleController.js";
-import { authenticate } from "../../middlewares/authMiddleware.js";
-import { requireRole } from "../../middlewares/rbacMiddleware.js";
-import { Role } from "@prisma/client";
+import { Router } from 'express';
+import { Role } from '@prisma/client';
+import { VehicleController } from './vehicleController.js';
+import { authenticate, requireRole } from '../../middlewares/authMiddleware.js';
+import { validateBody, validateParams } from '../../middlewares/validationMiddleware.js';
+import {
+    createVehicleSchema,
+    objectIdParamsSchema,
+    updateVehicleSchema,
+} from '../../utils/validators.js';
 
 const router = Router();
 
-// Routes for Logistics Providers to manage their fleet
-router.post("/", authenticate, requireRole([Role.LOGISTICS]), VehicleController.createVehicle);
-router.get("/me", authenticate, requireRole([Role.LOGISTICS]), VehicleController.getMyVehicles);
-router.put("/:id", authenticate, requireRole([Role.LOGISTICS]), VehicleController.updateVehicle);
-router.delete("/:id", authenticate, requireRole([Role.LOGISTICS]), VehicleController.deleteVehicle);
+router.use(authenticate, requireRole([Role.LOGISTICS]));
+
+router.post('/', validateBody(createVehicleSchema), VehicleController.createVehicle);
+router.get('/me', VehicleController.getMyVehicles);
+router.put(
+    '/:id',
+    validateParams(objectIdParamsSchema),
+    validateBody(updateVehicleSchema),
+    VehicleController.updateVehicle
+);
+router.delete('/:id', validateParams(objectIdParamsSchema), VehicleController.deleteVehicle);
 
 export default router;

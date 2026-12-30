@@ -96,7 +96,7 @@ export default function DisputesPage() {
                                 </div>
                                 <div>
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Disputed Amount</p>
-                                    <p style={{ fontWeight: 700, color: '#f97316' }}>${dispute.order.totalprice.toFixed(2)}</p>
+                                    <p style={{ fontWeight: 700, color: '#f97316' }}>GH₵ {dispute.order.totalprice.toFixed(2)}</p>
                                 </div>
                             </div>
 

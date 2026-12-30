@@ -1,57 +1,25 @@
-import type { Request, Response, NextFunction } from 'express';
 import { Role } from '@prisma/client';
+import { requireRole } from './authMiddleware.js';
 
-// Extend Express Request type
-export interface AuthRequest extends Request {
-    user: {
-        id: string;
-        role: Role;
-    };
-}
+export type { AuthRequest } from './authTypes.js';
 
 /**
- * Middleware to check if user has required role(s)
- * @param allowedRoles - Array of roles that are allowed to access the endpoint
+ * Backwards-compatible re-exports. Role checks now live in authMiddleware so
+ * there is a single source of truth.
  */
-export function requireRole(allowedRoles: Role[]) {
-    return (req: Request, res: Response, next: NextFunction) => {
-        const authReq = req as AuthRequest;
+export { authenticate, isAdmin, currentUser } from './authMiddleware.js';
 
-        if (!authReq.user) {
-            return res.status(401).json({
-                success: false,
-                error: {
-                    code: 'UNAUTHORIZED',
-                    message: 'Authentication required',
-                },
-            });
-        }
-
-        if (!allowedRoles.includes(authReq.user.role)) {
-            return res.status(403).json({
-                success: false,
-                error: {
-                    code: 'FORBIDDEN',
-                    message: `Access denied. Required role: ${allowedRoles.join(' or ')}`,
-                },
-            });
-        }
-
-        next();
-    };
-}
-
-/**
- * Middleware to check if user is a farmer
- */
 export const requireFarmer = requireRole([Role.FARMER]);
-
-/**
- * Middleware to check if user is a customer
- */
 export const requireCustomer = requireRole([Role.CUSTOMER]);
+export const requireLogistics = requireRole([Role.LOGISTICS]);
+export const requireAdmin = requireRole([Role.ADMIN]);
 
-/**
- * Middleware to check if user is authenticated (any role)
- */
-export const requireAuth = requireRole([Role.FARMER, Role.CUSTOMER]);
+/** Any authenticated role. Previously this omitted ADMIN and LOGISTICS. */
+export const requireAuth = requireRole([
+    Role.FARMER,
+    Role.CUSTOMER,
+    Role.ADMIN,
+    Role.LOGISTICS,
+]);
+
+export { requireRole };

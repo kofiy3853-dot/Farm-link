@@ -1,18 +1,46 @@
-import { Router } from "express";
-import { WarehouseController } from "./warehouseController.js";
-import { authenticate } from "../../middlewares/authMiddleware.js";
-import { requireRole } from "../../middlewares/rbacMiddleware.js";
-import { Role } from "@prisma/client";
+import { Router } from 'express';
+import { Role } from '@prisma/client';
+import { WarehouseController } from './warehouseController.js';
+import { authenticate, requireRole } from '../../middlewares/authMiddleware.js';
+import { validateBody, validateParams } from '../../middlewares/validationMiddleware.js';
+import {
+    addInventorySchema,
+    createWarehouseSchema,
+    objectIdParamsSchema,
+    updateWarehouseSchema,
+} from '../../utils/validators.js';
+import { z } from 'zod';
 
 const router = Router();
 
-// Routes for Logistics / Warehouse Managers
-router.post("/", authenticate, requireRole([Role.LOGISTICS]), WarehouseController.createWarehouse);
-router.get("/me", authenticate, requireRole([Role.LOGISTICS]), WarehouseController.getMyWarehouses);
-router.put("/:id", authenticate, requireRole([Role.LOGISTICS]), WarehouseController.updateWarehouse);
+const warehouseParamsSchema = z.object({
+    warehouseId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id format'),
+});
 
-// Inventory tracking sub-routes
-router.post("/:warehouseId/inventory", authenticate, requireRole([Role.LOGISTICS]), WarehouseController.addInventory);
-router.put("/:warehouseId/inventory/:inventoryId/dispatch", authenticate, requireRole([Role.LOGISTICS]), WarehouseController.dispatchInventory);
+const inventoryParamsSchema = warehouseParamsSchema.extend({
+    inventoryId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id format'),
+});
+
+router.use(authenticate, requireRole([Role.LOGISTICS]));
+
+router.post('/', validateBody(createWarehouseSchema), WarehouseController.createWarehouse);
+router.get('/me', WarehouseController.getMyWarehouses);
+router.put(
+    '/:id',
+    validateParams(objectIdParamsSchema),
+    validateBody(updateWarehouseSchema),
+    WarehouseController.updateWarehouse
+);
+router.post(
+    '/:warehouseId/inventory',
+    validateParams(warehouseParamsSchema),
+    validateBody(addInventorySchema),
+    WarehouseController.addInventory
+);
+router.put(
+    '/:warehouseId/inventory/:inventoryId/dispatch',
+    validateParams(inventoryParamsSchema),
+    WarehouseController.dispatchInventory
+);
 
 export default router;

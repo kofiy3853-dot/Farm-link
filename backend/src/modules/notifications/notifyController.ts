@@ -1,39 +1,23 @@
-import type { Request, Response } from "express";
-import { NotificationService } from "./notifyService.js";
+import type { Request, Response } from 'express';
+import { NotificationService } from './notifyService.js';
+import { asyncHandler, notFound } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
 
 export class NotificationController {
-    static async getNotifications(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const userId = req.user.id;
-            const notifications = await NotificationService.getUserNotifications(userId);
-            res.json(notifications);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+    static getNotifications = asyncHandler(async (req: Request, res: Response) => {
+        const notifications = await NotificationService.getUserNotifications(currentUser(req).id);
+        res.json(notifications);
+    });
 
-    static async markAsRead(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            if (!id) return res.status(400).json({ error: "Missing notification id" });
+    static markAsRead = asyncHandler(async (req: Request, res: Response) => {
+        const updated = await NotificationService.markAsRead(req.params.id as string, currentUser(req).id);
+        if (!updated) throw notFound('Notification not found');
+        res.json({ success: true });
+    });
 
-            const notification = await NotificationService.markAsRead(id);
-            res.json(notification);
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
-
-    static async deleteNotification(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            if (!id) return res.status(400).json({ error: "Missing notification id" });
-
-            await NotificationService.deleteNotification(id);
-            res.json({ message: "Notification deleted" });
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
+    static deleteNotification = asyncHandler(async (req: Request, res: Response) => {
+        const deleted = await NotificationService.deleteNotification(req.params.id as string, currentUser(req).id);
+        if (!deleted) throw notFound('Notification not found');
+        res.json({ message: 'Notification deleted' });
+    });
 }

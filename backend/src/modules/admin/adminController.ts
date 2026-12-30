@@ -1,387 +1,402 @@
-import type { Request, Response } from "express";
-import { prisma } from "../../config/prisma.js";
+import type { Request, Response } from 'express';
+import { Role } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { asyncHandler, badRequest, conflict, notFound } from '../../utils/AppError.js';
+import { getPaginationParams } from '../../utils/pagination.js';
+import {
+    DEFAULT_SETTINGS,
+    getSettings as getPlatformSettings,
+    updateSettings as persistPlatformSettings,
+    type PlatformSettings,
+} from '../../config/platformSettings.js';
 
 export class AdminController {
-    static async getDashboardStats(req: Request, res: Response) {
-        try {
-            const [
-                totalUsers,
-                totalFarmers,
-                totalProducts,
-                totalOrders,
-                recentUsers,
-                recentOrders
-            ] = await Promise.all([
+    static getDashboardStats = asyncHandler(async (_req: Request, res: Response) => {
+        const [totalUsers, totalFarmers, totalProducts, totalOrders, recentUsers, recentOrders] =
+            await Promise.all([
                 prisma.user.count(),
-                prisma.user.count({ where: { role: 'FARMER' } }),
+                prisma.user.count({ where: { role: Role.FARMER } }),
                 prisma.product.count(),
                 prisma.order.count(),
                 prisma.user.findMany({
                     take: 5,
                     orderBy: { createdAt: 'desc' },
-                    select: { id: true, name: true, email: true, role: true, createdAt: true }
+                    select: { id: true, name: true, email: true, role: true, createdAt: true },
                 }),
                 prisma.order.findMany({
                     take: 5,
                     orderBy: { createdAt: 'desc' },
                     include: {
                         customer: { select: { name: true } },
-                        product: { select: { name: true, price: true } }
-                    }
-                })
+                        product: { select: { name: true, price: true } },
+                    },
+                }),
             ]);
 
-            res.json({
-                stats: {
-                    totalUsers,
-                    totalFarmers,
-                    totalProducts,
-                    totalOrders
-                },
-                recentUsers,
-                recentOrders
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        res.json({
+            stats: { totalUsers, totalFarmers, totalProducts, totalOrders },
+            recentUsers,
+            recentOrders,
+        });
+    });
 
-    static async getAllUsers(req: Request, res: Response) {
-        try {
-            const users = await prisma.user.findMany({
+    static getAllUsers = asyncHandler(async (req: Request, res: Response) => {
+        const { skip, limit } = getPaginationParams(
+            Number(req.query.page) || 1,
+            Number(req.query.limit) || 100
+        );
+
+        const [users, total] = await Promise.all([
+            prisma.user.findMany({
+                skip,
+                take: limit,
                 orderBy: { createdAt: 'desc' },
-                select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    role: true,
-                    createdAt: true
-                }
-            });
-            res.json(users);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+                select: { id: true, name: true, email: true, role: true, createdAt: true },
+            }),
+            prisma.user.count(),
+        ]);
+
+        res.json({ data: users, total, limit });
+    });
+
+    static updateUserRole = asyncHandler(async (req: Request, res: Response) => {
+        const id = req.params.id as string;
+        const { role } = req.body as { role: Role };
+
+        if (id === req.user?.id) {
+            throw badRequest('You cannot change your own role');
         }
-    }
 
-    static async updateUserRole(req: Request, res: Response) {
-        try {
-            const { id } = req.params;
-            const { role } = req.body;
+        const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+        if (!target) throw notFound('User not found');
 
-            if (!id || !role) {
-                return res.status(400).json({ error: "Missing required fields" });
-            }
-
-            const updatedUser = await prisma.user.update({
-                where: { id },
-                data: { role },
-                select: { id: true, name: true, email: true, role: true }
-            });
-
-            res.json(updatedUser);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+        // Never leave the platform without an administrator.
+        if (target.role === Role.ADMIN && role !== Role.ADMIN) {
+            const adminCount = await prisma.user.count({ where: { role: Role.ADMIN } });
+            if (adminCount <= 1) throw conflict('Cannot demote the last administrator');
         }
-    }
 
-    static async deleteUser(req: Request, res: Response) {
-        try {
-            const { id } = req.params;
+        const updatedUser = await prisma.user.update({
+            where: { id },
+            data: { role },
+            select: { id: true, name: true, email: true, role: true },
+        });
 
-            if (!id) {
-                return res.status(400).json({ error: "Missing user id" });
-            }
+        res.json(updatedUser);
+    });
 
-            // Manually delete related records that lack cascade delete rules
-            await prisma.$transaction(async (tx) => {
-                // 1. Un-link user from delivery routes as driver
+    static deleteUser = asyncHandler(async (req: Request, res: Response) => {
+        const id = req.params.id as string;
+        if (id === req.user?.id) throw badRequest('You cannot delete your own account');
+
+        const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+        if (!target) throw notFound('User not found');
+        if (target.role === Role.ADMIN) {
+            const adminCount = await prisma.user.count({ where: { role: Role.ADMIN } });
+            if (adminCount <= 1) throw conflict('Cannot delete the last administrator');
+        }
+
+        await prisma.$transaction(async (tx) => {
+            // Un-link relations that do not cascade.
+            await tx.deliveryRoute.updateMany({ where: { driverId: id }, data: { driverId: null } });
+
+            const vehicles = await tx.vehicle.findMany({ where: { ownerId: id }, select: { id: true } });
+            const vehicleIds = vehicles.map((v) => v.id);
+            if (vehicleIds.length > 0) {
                 await tx.deliveryRoute.updateMany({
-                    where: { driverId: id },
-                    data: { driverId: null }
+                    where: { vehicleId: { in: vehicleIds } },
+                    data: { vehicleId: null },
                 });
-
-                // 2. Un-link user's vehicles from delivery routes
-                const vehicles = await tx.vehicle.findMany({ where: { ownerId: id } });
-                const vehicleIds = vehicles.map(v => v.id);
-                if (vehicleIds.length > 0) {
-                    await tx.deliveryRoute.updateMany({
-                        where: { vehicleId: { in: vehicleIds } },
-                        data: { vehicleId: null }
-                    });
-                }
-
-                // 3. Delete disputes raised by user
-                await tx.dispute.deleteMany({ where: { raisedById: id } });
-
-                // 4. Delete warehouse inventory owned by user
-                await tx.warehouseInventory.deleteMany({ where: { ownerId: id } });
-
-                // 5. Delete warehouses managed by user
-                await tx.warehouse.deleteMany({ where: { managerId: id } });
-
-                // 6. Delete the user (this cascades to Products, Orders, Chats, Messages, Notifications, Wallet, Vehicles)
-                await tx.user.delete({
-                    where: { id }
-                });
-            });
-
-            res.json({ message: "User successfully deleted" });
-        } catch (error: any) {
-            console.error("Failed to delete user:", error);
-            res.status(500).json({ error: error.message || "Failed to delete user" });
-        }
-    }
-
-    static async getAllProducts(req: Request, res: Response) {
-        try {
-            const products = await prisma.product.findMany({
-                orderBy: { createdAt: 'desc' },
-                include: {
-                    farmer: {
-                        select: { name: true, email: true }
-                    }
-                }
-            });
-            res.json(products);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    static async deleteProduct(req: Request, res: Response) {
-        try {
-            const { id } = req.params;
-
-            if (!id) {
-                return res.status(400).json({ error: "Missing product id" });
             }
 
-            // In a real app, handle deleting associated orders or soft-delete
-            await prisma.product.delete({
-                where: { id }
-            });
+            await tx.dispute.deleteMany({ where: { raisedById: id } });
+            await tx.warehouseInventory.deleteMany({ where: { ownerId: id } });
+            await tx.warehouse.deleteMany({ where: { managerId: id } });
 
-            res.json({ message: "Product successfully deleted" });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+            await tx.user.delete({ where: { id } });
+        });
 
-    static async getFinanceStats(req: Request, res: Response) {
-        try {
-            // Get all orders to calculate revenue and commissions
-            const allOrders = await prisma.order.findMany({
+        res.json({ message: 'User successfully deleted' });
+    });
+
+    static getAllProducts = asyncHandler(async (req: Request, res: Response) => {
+        const { skip, limit } = getPaginationParams(
+            Number(req.query.page) || 1,
+            Number(req.query.limit) || 100
+        );
+
+        const [products, total] = await Promise.all([
+            prisma.product.findMany({
+                skip,
+                take: limit,
                 orderBy: { createdAt: 'desc' },
-                include: {
-                    customer: { select: { name: true, email: true } },
-                    product: {
-                        select: { name: true, price: true, category: true, farmer: { select: { name: true } } }
-                    }
-                }
-            });
+                include: { farmer: { select: { name: true, email: true } } },
+            }),
+            prisma.product.count(),
+        ]);
 
-            let totalPlatformVolume = 0;
-            const COMMISSION_RATE = 0.05; // 5% platform fee
+        res.json({ data: products, total, limit });
+    });
 
-            allOrders.forEach(order => {
-                totalPlatformVolume += order.totalprice;
-            });
+    static deleteProduct = asyncHandler(async (req: Request, res: Response) => {
+        const id = req.params.id as string;
 
-            const totalCommission = totalPlatformVolume * COMMISSION_RATE;
-            const farmerEarnings = totalPlatformVolume - totalCommission;
+        const product = await prisma.product.findUnique({ where: { id }, select: { id: true } });
+        if (!product) throw notFound('Product not found');
 
-            res.json({
-                stats: {
-                    totalPlatformVolume,
-                    totalCommission,
-                    farmerEarnings,
-                    transactionCount: allOrders.length
+        const activeOrders = await prisma.order.count({
+            where: {
+                productId: id,
+                status: { in: ['pending', 'processing', 'packed', 'shipped', 'delivered', 'disputed'] },
+            },
+        });
+        if (activeOrders > 0) {
+            throw conflict('This product has active orders and cannot be deleted');
+        }
+
+        await prisma.product.delete({ where: { id } });
+        res.json({ message: 'Product successfully deleted' });
+    });
+
+    static getFinanceStats = asyncHandler(async (_req: Request, res: Response) => {
+        const completedOrders = await prisma.order.findMany({
+            where: { status: 'completed' },
+            orderBy: { createdAt: 'desc' },
+            include: {
+                customer: { select: { name: true, email: true } },
+                product: {
+                    select: {
+                        name: true,
+                        price: true,
+                        category: true,
+                        farmer: { select: { name: true } },
+                    },
                 },
-                recentTransactions: allOrders.slice(0, 50) // Send top 50 recent transactions
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+            },
+        });
 
-    static async getLogisticsStats(req: Request, res: Response) {
-        try {
-            const allOrders = await prisma.order.findMany({
+        // Commission rate comes from the admin-configured `platformFee`
+        // (a percentage) rather than a hardcoded constant.
+        const commissionRate = (Number(getPlatformSettings().platformFee) || 0) / 100;
+        const totalPlatformVolume = completedOrders.reduce(
+            (sum, order) => sum + order.totalprice,
+            0
+        );
+        const totalCommission = totalPlatformVolume * commissionRate;
+
+        res.json({
+            stats: {
+                totalPlatformVolume,
+                totalCommission,
+                farmerEarnings: totalPlatformVolume - totalCommission,
+                transactionCount: completedOrders.length,
+            },
+            recentTransactions: completedOrders.slice(0, 50),
+        });
+    });
+
+    static getLogisticsStats = asyncHandler(async (_req: Request, res: Response) => {
+        const [statusGroups, activeDeliveries, recentCompleted] = await Promise.all([
+            prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
+            prisma.order.findMany({
+                where: { status: { in: ['processing', 'packed', 'shipped'] } },
                 orderBy: { createdAt: 'desc' },
+                take: 100,
                 include: {
                     customer: { select: { name: true, email: true } },
                     product: {
-                        select: { name: true, category: true, farmer: { select: { name: true, email: true } } }
-                    }
-                }
-            });
-
-            const statusCounts = {
-                pending: 0,
-                processing: 0,
-                shipped: 0,
-                delivered: 0,
-                cancelled: 0
-            };
-
-            allOrders.forEach(order => {
-                const status = order.status as keyof typeof statusCounts;
-                if (statusCounts[status] !== undefined) {
-                    statusCounts[status]++;
-                }
-            });
-
-            res.json({
-                stats: statusCounts,
-                activeDeliveries: allOrders.filter(o => o.status === 'processing' || o.status === 'shipped'),
-                recentCompleted: allOrders.filter(o => o.status === 'delivered').slice(0, 10)
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    static async getComplianceStats(req: Request, res: Response) {
-        try {
-            // In a real app, this would use AI anomaly detection or explicit KYC status flags on the user.
-            // For now, we will mock flagged users and suspicious listings.
-
-            const users = await prisma.user.findMany({
-                orderBy: { createdAt: 'desc' },
-                select: { id: true, name: true, email: true, role: true, createdAt: true }
-            });
-
-            // Mock compliance logic: Flag users without names as "KYC Incomplete"
-            // Flag some arbitrary active products as "Price Manipulation Risk"
-            const kycFlagged = users.filter(u => !u.name || u.name.trim() === '').map(u => ({ ...u, issue: 'Missing Identity Verification (KYC)' }));
-
-            // Let's also randomly grab a few users to flag for demo purposes if the list is empty
-            if (kycFlagged.length === 0 && users.length > 0) {
-                const targetUser = users[users.length - 1] as any;
-                kycFlagged.push({ ...targetUser, issue: 'Unusual Login Location Detected' });
-            }
-
-            const products = await prisma.product.findMany({
+                        select: {
+                            name: true,
+                            category: true,
+                            farmer: { select: { name: true, email: true } },
+                        },
+                    },
+                },
+            }),
+            prisma.order.findMany({
+                where: { status: 'delivered' },
+                orderBy: { updatedAt: 'desc' },
                 take: 10,
+                include: {
+                    customer: { select: { name: true } },
+                    product: { select: { name: true, category: true } },
+                },
+            }),
+        ]);
+
+        const stats: Record<string, number> = {};
+        for (const group of statusGroups) {
+            stats[group.status] = group._count._all;
+        }
+
+        res.json({ stats, activeDeliveries, recentCompleted });
+    });
+
+    static getComplianceStats = asyncHandler(async (_req: Request, res: Response) => {
+        const [unverifiedUsers, products] = await Promise.all([
+            prisma.user.findMany({
+                where: { isVerified: false },
+                orderBy: { createdAt: 'desc' },
+                take: 100,
+                select: { id: true, name: true, email: true, role: true, createdAt: true },
+            }),
+            prisma.product.findMany({
                 orderBy: { price: 'desc' },
-                include: { farmer: { select: { name: true, email: true } } }
-            });
+                take: 200,
+                include: { farmer: { select: { name: true, email: true } } },
+            }),
+        ]);
 
-            const priceFlagged = products.filter(p => p.price > 1000).map(p => ({ ...p, issue: 'Flagged by AI: Price > 3x Market Average' }));
-
-            res.json({
-                stats: {
-                    pendingKYC: kycFlagged.length,
-                    activeFlags: priceFlagged.length,
-                    securityLevel: 'Elevated'
-                },
-                flaggedUsers: kycFlagged,
-                flaggedListings: priceFlagged
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+        // Factual flagging: compare each listing with its category average.
+        const categoryTotals = new Map<string, { sum: number; count: number }>();
+        for (const product of products) {
+            const key = String(product.category);
+            const entry = categoryTotals.get(key) ?? { sum: 0, count: 0 };
+            entry.sum += product.price;
+            entry.count += 1;
+            categoryTotals.set(key, entry);
         }
-    }
 
-    static async getAnalytics(req: Request, res: Response) {
-        try {
-            // Fetch past 30 days orders for revenue/volume trend
-            const thirtyDaysAgo = new Date();
-            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        const flaggedListings = products
+            .filter((product) => {
+                const totals = categoryTotals.get(String(product.category));
+                if (!totals || totals.count < 2) return false;
+                const average = totals.sum / totals.count;
+                return average > 0 && product.price > average * 3;
+            })
+            .slice(0, 25)
+            .map((product) => ({
+                id: product.id,
+                name: product.name,
+                price: product.price,
+                category: String(product.category),
+                farmer: product.farmer,
+                createdAt: product.createdAt,
+                issue: 'Price is more than 3x the category average',
+            }));
 
-            const recentOrders = await prisma.order.findMany({
-                where: { createdAt: { gte: thirtyDaysAgo } },
-                include: { product: { select: { category: true } } },
-                orderBy: { createdAt: 'asc' }
-            });
+        res.json({
+            stats: {
+                pendingKYC: unverifiedUsers.length,
+                activeFlags: flaggedListings.length,
+                securityLevel: flaggedListings.length > 0 ? 'Elevated' : 'Normal',
+            },
+            flaggedUsers: unverifiedUsers.map((user) => ({
+                ...user,
+                issue: 'Identity not verified',
+            })),
+            flaggedListings,
+        });
+    });
 
-            // Aggregate revenue by day
-            const dailyRevenue: Record<string, number> = {};
-            const categoryDistribution: Record<string, number> = {};
+    static getAnalytics = asyncHandler(async (_req: Request, res: Response) => {
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-            recentOrders.forEach(order => {
-                const dateKey = (order.createdAt ? order.createdAt.toISOString().split('T')[0] : 'UNKNOWN_DATE') || 'UNKNOWN_DATE';
-                const currentRevenue = dailyRevenue[dateKey as string] || 0;
-                dailyRevenue[dateKey as string] = currentRevenue + (order.totalprice || 0);
+        const recentOrders = await prisma.order.findMany({
+            where: { createdAt: { gte: thirtyDaysAgo } },
+            include: { product: { select: { category: true } } },
+            orderBy: { createdAt: 'asc' },
+        });
 
-                const catKey = (order.product?.category as string) || 'UNKNOWN';
-                const currentCatCount = categoryDistribution[catKey] || 0;
-                categoryDistribution[catKey] = currentCatCount + 1;
-            });
+        const dailyRevenue = new Map<string, number>();
+        const categoryDistribution = new Map<string, number>();
 
-            const revenueTrend = Object.entries(dailyRevenue).map(([date, revenue]) => ({ date, revenue }));
-            const productCategories = Object.entries(categoryDistribution).map(([name, count]) => ({ name, value: count }));
+        for (const order of recentOrders) {
+            const dateKey = order.createdAt.toISOString().split('T')[0] ?? 'UNKNOWN';
+            dailyRevenue.set(dateKey, (dailyRevenue.get(dateKey) ?? 0) + (order.totalprice || 0));
 
-            res.json({
-                revenueTrend,
-                productCategories,
-                totalOrdersLast30Days: recentOrders.length
-            });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+            const category = String(order.product?.category ?? 'UNKNOWN');
+            categoryDistribution.set(category, (categoryDistribution.get(category) ?? 0) + 1);
         }
-    }
 
-    static async getCommunications(req: Request, res: Response) {
-        try {
-            // Fetch recent system-level notifications
-            const recentAnnouncements = await prisma.notification.findMany({
-                where: { type: 'SYSTEM_ANNOUNCEMENT' },
-                orderBy: { createdAt: 'desc' },
-                take: 10,
-                include: { user: { select: { name: true, role: true } } }
-            });
+        res.json({
+            revenueTrend: Array.from(dailyRevenue.entries())
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([date, revenue]) => ({ date, revenue })),
+            productCategories: Array.from(categoryDistribution.entries()).map(([name, value]) => ({
+                name,
+                value,
+            })),
+            totalOrdersLast30Days: recentOrders.length,
+        });
+    });
 
-            // Fetch a breakdown of active chats
-            const activeChatsCount = await prisma.chat.count();
-            const recentMessagesCount = await prisma.message.count({
-                where: { createdAt: { gte: new Date(new Date().setDate(new Date().getDate() - 7)) } }
-            });
+    static getCommunications = asyncHandler(async (_req: Request, res: Response) => {
+        const sevenDaysAgo = new Date();
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
-            // Fetch recent user feedback or contact requests if we had a dedicated model.
-            // For now, let's just send the counts and top active users for messaging
+        const [recentAnnouncements, activeChatsCount, recentMessagesCount, topCommunicators] =
+            await Promise.all([
+                prisma.notification.findMany({
+                    where: { type: 'SYSTEM_ANNOUNCEMENT' },
+                    orderBy: { createdAt: 'desc' },
+                    take: 10,
+                    include: { user: { select: { name: true, role: true } } },
+                }),
+                prisma.chat.count(),
+                prisma.message.count({ where: { createdAt: { gte: sevenDaysAgo } } }),
+                prisma.user.findMany({
+                    orderBy: { messages: { _count: 'desc' } },
+                    take: 5,
+                    select: {
+                        id: true,
+                        name: true,
+                        email: true,
+                        role: true,
+                        _count: { select: { messages: true } },
+                    },
+                }),
+            ]);
 
-            const topCommunicators = await prisma.user.findMany({
-                orderBy: { messages: { _count: 'desc' } },
-                take: 5,
-                select: { id: true, name: true, email: true, role: true, _count: { select: { messages: true } } }
-            });
+        res.json({
+            stats: { activeChats: activeChatsCount, messagesLast7Days: recentMessagesCount },
+            recentAnnouncements,
+            topCommunicators,
+        });
+    });
 
-            res.json({
-                stats: {
-                    activeChats: activeChatsCount,
-                    messagesLast7Days: recentMessagesCount
-                },
-                recentAnnouncements,
-                topCommunicators
-            });
+    static sendGlobalAnnouncement = asyncHandler(async (req: Request, res: Response) => {
+        const { message } = req.body as { message: string };
 
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    static async sendGlobalAnnouncement(req: Request, res: Response) {
-        try {
-            const { message } = req.body;
-            if (!message) return res.status(400).json({ error: 'Message is required' });
-
-            // In a real system you might broadcast via websockets here and create notification records.
-            const allUsers = await prisma.user.findMany({ select: { id: true } });
-
-            // Create notification for ALL users (can be slow for massive DBs, but fine for scale-up)
+        const allUsers = await prisma.user.findMany({ select: { id: true } });
+        if (allUsers.length > 0) {
             await prisma.notification.createMany({
-                data: allUsers.map(u => ({
-                    userId: u.id,
+                data: allUsers.map((user) => ({
+                    userId: user.id,
                     type: 'SYSTEM_ANNOUNCEMENT',
-                    message: message
-                }))
+                    message,
+                })),
             });
-
-            res.json({ success: true, message: `Announcement sent to ${allUsers.length} users.` });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
         }
-    }
+
+        res.json({ success: true, message: `Announcement sent to ${allUsers.length} users.` });
+    });
+
+    // Settings are persisted to disk (see config/platformSettings.ts) so a
+    // saved change survives a server restart instead of silently reverting.
+    static getSettings = asyncHandler(async (_req: Request, res: Response) => {
+        res.json(getPlatformSettings());
+    });
+
+    static updateSettings = asyncHandler(async (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as Partial<PlatformSettings>;
+        if (typeof body !== 'object' || Array.isArray(body)) {
+            throw badRequest('Settings payload must be an object.');
+        }
+
+        // Accept only known keys so arbitrary properties can't be injected.
+        const patch: Partial<PlatformSettings> = {};
+        for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof PlatformSettings)[]) {
+            const value = body[key];
+            if (value === undefined) continue;
+            if (typeof value !== typeof DEFAULT_SETTINGS[key]) {
+                throw badRequest(`Invalid type for setting "${key}".`);
+            }
+            (patch as Record<string, unknown>)[key] = value;
+        }
+
+        const settings = persistPlatformSettings(patch);
+        res.json({ success: true, settings });
+    });
 }

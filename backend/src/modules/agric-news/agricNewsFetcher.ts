@@ -1,127 +1,219 @@
 import cron from 'node-cron';
 import { prisma } from '../../config/prisma.js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import logger from '../../config/logger.js';
-import crypto from 'crypto';
 
-// Initialize Gemini (Will gracefully fail/skip if no API key is provided)
-const genAI = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
-
-// Categories to map news into
 const CATEGORIES = ['Crops', 'Livestock', 'Market Prices', 'Weather', 'Pest & Disease', 'Government Policies', 'Agri Technology'];
 
-/**
- * Summarize article content using Gemini
- */
-async function summarizeArticle(content: string, title: string): Promise<{ summary: string, category: string }> {
-    if (!genAI || !content) {
-        // Fallback if no AI or empty content
+// ─── Keyword categoriser (no API needed, used as fallback) ───────────────────
+
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+    'Pest & Disease': [
+        'pest', 'disease', 'armyworm', 'blight', 'fungus', 'fungal', 'pathogen',
+        'outbreak', 'infestation', 'weed', 'parasite', 'nematode', 'virus', 'bacterial',
+        'mildew', 'rust', 'rot', 'locust', 'aphid', 'striga', 'noma', 'black pod',
+    ],
+    'Weather': [
+        'weather', 'rainfall', 'drought', 'flood', 'climate', 'rain', 'temperature',
+        'humidity', 'el niño', 'la niña', 'heat', 'dry spell', 'irrigation', 'monsoon',
+        'seasonal', 'precipitation',
+    ],
+    'Market Prices': [
+        'price', 'prices', 'market', 'cost', 'export', 'import', 'trade', 'commodity',
+        'demand', 'supply', 'inflation', 'revenue', 'profit', 'margin', 'gdp',
+        'economic', 'finance', 'investment', 'fertilizer trade', 'surge', 'decline',
+        'cocoa price', 'maize price',
+    ],
+    'Government Policies': [
+        'government', 'policy', 'minister', 'ministry', 'regulation', 'subsidy',
+        'programme', 'program', 'initiative', 'law', 'ban', 'legislation', 'fund',
+        'mofa', 'grant', 'budget', 'mda', 'ecowas', 'intervention', 'planting for food',
+        'sovereignty', 'agrochemical', 'monitoring',
+    ],
+    'Livestock': [
+        'livestock', 'cattle', 'poultry', 'chicken', 'goat', 'sheep', 'pig', 'fish',
+        'aquaculture', 'dairy', 'beef', 'animal', 'veterinary', 'herd', 'feed',
+    ],
+    'Agri Technology': [
+        'technology', 'digital', 'drone', 'sensor', 'satellite', 'ai', 'artificial intelligence',
+        'machine learning', 'app', 'platform', 'fintech', 'agtech', 'precision',
+        'phenotyping', 'vision', 'automation', 'innovation', 'startup',
+    ],
+};
+
+function classifyByKeywords(text: string): string {
+    const lower = text.toLowerCase();
+    for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+        if (keywords.some(kw => lower.includes(kw))) return category;
+    }
+    return 'Crops';
+}
+
+// ─── OpenRouter AI summarisation ─────────────────────────────────────────────
+
+async function summarizeArticle(content: string, title: string): Promise<{ summary: string; category: string }> {
+    const keywordCategory = classifyByKeywords(title + ' ' + content);
+    const openRouterKey = process.env.OPENROUTER_API_KEY;
+
+    if (!openRouterKey || !content) {
         return {
-            summary: content ? content.substring(0, 150) + '...' : 'Agriculture update.',
-            category: 'Crops' // Default
+            summary: content ? content.substring(0, 200) + '...' : title,
+            category: keywordCategory,
         };
     }
 
     try {
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-        const prompt = `
-        You are an agriculture expert summarizing news for farmers.
-        Read the following news article title and content.
-        1. Summarize it into 2-3 short, clear sentences suitable for a farmer.
-        2. Categorize it exactly into ONE of the following: ${CATEGORIES.join(', ')}.
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${openRouterKey}`,
+                'Content-Type': 'application/json',
+                'HTTP-Referer': 'https://farmlink.app',
+                'X-Title': 'FarmLink Agric-News',
+            },
+            body: JSON.stringify({
+                model: 'google/gemma-4-26b-a4b-it:free',
+                max_tokens: 200,
+                messages: [
+                    {
+                        role: 'system',
+                        content: 'You are an agriculture expert summarizing news for farmers in Ghana and West Africa. Be concise and practical.',
+                    },
+                    {
+                        role: 'user',
+                        content: `Summarize this article in 2–3 sentences for a farmer, then choose ONE category from: ${CATEGORIES.join(', ')}.
 
-        Title: ${title}
-        Content: ${content.substring(0, 3000)} // Using first 3000 chars
+Title: ${title}
+Content: ${content.substring(0, 2000)}
 
-        Format your response EXACTLY like this:
-        CATEGORY: [Your chosen category]
-        SUMMARY: [Your 2-3 sentence summary]
-        `;
+Reply in this exact format:
+CATEGORY: [category]
+SUMMARY: [2-3 sentence summary]`,
+                    },
+                ],
+            }),
+            signal: AbortSignal.timeout(15_000),
+        });
 
-        const result = await model.generateContent(prompt);
-        const text = result.response.text();
+        if (!res.ok) {
+            logger.warn(`OpenRouter API error: ${res.status} ${res.statusText}`);
+            return { summary: content.substring(0, 200) + '...', category: keywordCategory };
+        }
+
+        const data = await res.json() as { choices?: { message?: { content?: string } }[] };
+        const text = data.choices?.[0]?.message?.content ?? '';
 
         const catMatch = text.match(/CATEGORY:\s*(.+)/i);
-        const sumMatch = text.match(/SUMMARY:\s*(.+)/is);
+        const sumMatch = text.match(/SUMMARY:\s*([\s\S]+)/i);
 
-        let category = (catMatch && catMatch[1]) ? catMatch[1].trim() : 'Crops';
-        let summary = (sumMatch && sumMatch[1]) ? sumMatch[1].trim() : text.substring(0, 150) + '...';
+        let category = catMatch?.[1]?.trim() ?? keywordCategory;
+        const summary = sumMatch?.[1]?.trim() ?? text.substring(0, 200) + '...';
 
-        // Ensure valid category
-        if (!CATEGORIES.includes(category)) category = 'Crops';
+        if (!CATEGORIES.includes(category)) category = keywordCategory;
 
         return { category, summary };
     } catch (error) {
-        logger.error(`Gemini summarization failed: ${error}`);
-        return { summary: (content || '').substring(0, 150) + '...', category: 'Crops' };
+        logger.error(`OpenRouter summarisation failed: ${error}`);
+        return { summary: content.substring(0, 200) + '...', category: keywordCategory };
     }
 }
 
-/**
- * Fetch and process news
- */
+// ─── NewsAPI fetcher ───────────────────────────────────────────────────────────
+
+interface NewsApiArticle {
+    title: string;
+    description: string | null;
+    content: string | null;
+    url: string;
+    urlToImage: string | null;
+    source: { name: string };
+    publishedAt: string;
+}
+
+async function fetchFromNewsApi(): Promise<NewsApiArticle[]> {
+    const apiKey = process.env.NEWS_API_KEY;
+    if (!apiKey) return [];
+
+    const queries = [
+        'agriculture Ghana farming crops',
+        'West Africa farming food security harvest',
+    ];
+
+    const articles: NewsApiArticle[] = [];
+
+    for (const q of queries) {
+        try {
+            const url = `https://newsapi.org/v2/everything?q=${encodeURIComponent(q)}&language=en&sortBy=publishedAt&pageSize=10&apiKey=${apiKey}`;
+            const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+
+            if (!res.ok) {
+                logger.warn(`NewsAPI request failed for query "${q}": ${res.status} ${res.statusText}`);
+                continue;
+            }
+
+            const data = await res.json() as { status: string; articles?: NewsApiArticle[] };
+            if (data.status === 'ok' && Array.isArray(data.articles)) {
+                articles.push(...data.articles.filter(a => a.url && a.title && !a.title.includes('[Removed]')));
+            }
+        } catch (err) {
+            logger.warn(`NewsAPI fetch error for query "${q}": ${err}`);
+        }
+    }
+
+    const seen = new Set<string>();
+    return articles.filter(a => {
+        if (seen.has(a.url)) return false;
+        seen.add(a.url);
+        return true;
+    });
+}
+
+// ─── Main fetch-and-process ───────────────────────────────────────────────────
+//
+// There is deliberately no mock fallback. Earlier versions of this file seeded
+// invented articles (impersonating the Ghana News Agency, MOFA, USAID…) with
+// fresh timestamps whenever NEWS_API_KEY was missing, and they were rendered
+// indistinguishably from real reporting. Without a key we now insert nothing
+// and the news page shows its empty state instead.
+
 export async function fetchAndProcessNews() {
     logger.info('Starting Agric-News fetch cycle...');
     try {
-        // MOCK: In a real scenario, we'd fetch from NewsAPI or an RSS feed.
-        // E.g., const res = await fetch(`https://newsapi.org/v2/everything?q=agriculture&apiKey=${process.env.NEWS_API_KEY}`);
+        const articles = await fetchFromNewsApi();
 
-        // Since we don't have configured API keys, let's mock the layout of a fetched API array
-        // to demonstrate the processing, summarization, and upsert logic.
-        const mockFetchedArticles = [
-            {
-                title: "New Drought-Resistant Maize Variety Released in West Africa",
-                description: "Researchers have introduced a new strain of maize that requires 40% less water, a major breakthrough for regions experiencing prolonged dry spells. The new seed is expected to roll out to local distributors by next month.",
-                content: "Full content about the maize variety released by the agriculture institute...",
-                url: "https://example.com/news/drought-maize-" + Date.now(), // Dynamic URL to prevent DB unique blocks on run
-                urlToImage: "https://images.unsplash.com/photo-1595856461944-cedb9691b0bc?q=80&w=600&auto=format&fit=crop",
-                source: "AgriTech Daily",
-                publishedAt: new Date().toISOString()
-            },
-            {
-                title: "Fall Armyworm Outbreak Detected in Ashanti Region",
-                description: "Farmers in the Ashanti region are advised to inspect their farms immediately as a severe outbreak of Fall Armyworm has been reported. The Ministry of Agriculture is deploying teams to assist with pesticides.",
-                content: "Full content detailing the armyworm outbreak and pesticide distribution efforts...",
-                url: "https://example.com/news/armyworm-alert-" + Date.now(),
-                urlToImage: "https://images.unsplash.com/photo-1599388370776-47b22a0ec163?q=80&w=600&auto=format&fit=crop",
-                source: "Ghana News Agency",
-                publishedAt: new Date().toISOString()
-            },
-            {
-                title: "Cocoa Prices Surge 15% Amidst Global Shortage Concerns",
-                description: "International cocoa prices hit a 5-year high today as reports of lower-than-expected harvests in major producing countries hit the market.",
-                content: "Full financial report on cocoa market trends...",
-                url: "https://example.com/news/cocoa-surge-" + Date.now(),
-                urlToImage: "https://images.unsplash.com/photo-1542844222-29fcff03f19e?q=80&w=600&auto=format&fit=crop",
-                source: "Global Market Times",
-                publishedAt: new Date().toISOString()
-            }
-        ];
+        if (articles.length === 0) {
+            logger.info(
+                process.env.NEWS_API_KEY
+                    ? 'Agric-News: NewsAPI returned no articles — nothing was inserted.'
+                    : 'Agric-News: NEWS_API_KEY not set — no articles fetched (no placeholder content is used).'
+            );
+            return;
+        }
 
         let processedCount = 0;
 
-        for (const article of mockFetchedArticles) {
-            // Check if URL already exists to prevent duplicate processing
+        for (const article of articles) {
+            if (!article.url || !article.title) continue;
+
             const exists = await prisma.agricNews.findUnique({ where: { url: article.url } });
             if (exists) continue;
 
-            // Generate AI Summary and Category
-            const { summary, category } = await summarizeArticle(article.description || article.content, article.title);
+            const content = article.content ?? article.description ?? '';
+            const { summary, category } = await summarizeArticle(content, article.title);
 
-            // Save to DB
             await prisma.agricNews.create({
                 data: {
                     title: article.title,
-                    summary: summary,
-                    content: article.content,
-                    source: article.source,
-                    image: article.urlToImage,
+                    summary,
+                    content: content || null,
+                    source: article.source?.name ?? 'Unknown',
+                    image: article.urlToImage ?? null,
                     url: article.url,
-                    category: category,
-                    region: 'Overall', // Can be dynamically mapped via AI too
-                    published_at: new Date(article.publishedAt)
-                }
+                    category,
+                    region: 'Overall',
+                    published_at: new Date(article.publishedAt),
+                },
             });
+
             processedCount++;
         }
 
@@ -131,19 +223,13 @@ export async function fetchAndProcessNews() {
     }
 }
 
-/**
- * Initialize Background Scheduler (Every 12 Hours)
- */
+// ─── Scheduler ────────────────────────────────────────────────────────────────
+
 export function initNewsScheduler() {
-    // Run at 00:00 and 12:00 every day
     cron.schedule('0 0,12 * * *', () => {
-        fetchAndProcessNews();
+        void fetchAndProcessNews();
     });
 
     logger.info('Agric-News background scheduler initialized (runs every 12 hours).');
-
-    // Optional: Run once on startup for initial data pop
-    setTimeout(() => {
-        fetchAndProcessNews();
-    }, 5000);
+    setTimeout(() => void fetchAndProcessNews(), 5000);
 }

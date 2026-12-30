@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+﻿/* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable react/no-unescaped-entities */
 'use client';
 
@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Mail, Lock, LogIn } from 'lucide-react';
 import api from '@/lib/api';
-import { useAuthStore } from '@/lib/store';
+import { getDashboardPath, useAuthStore } from '@/lib/store';
 import toast, { Toaster } from 'react-hot-toast';
 
 export default function LoginPage() {
@@ -24,7 +24,7 @@ export default function LoginPage() {
             const { data } = await api.post('/auth/login', { email, password });
             login(data.user, data.token);
             toast.success('Welcome back!');
-            router.push(data.user.role === 'FARMER' ? '/dashboard' : '/marketplace');
+            router.push(getDashboardPath(data.user.role));
         } catch (error: any) {
             toast.error(error.response?.data?.error || 'Login failed. Please check credentials.');
         } finally {
@@ -64,7 +64,7 @@ export default function LoginPage() {
                             <input
                                 type="password"
                                 className="input-field with-icon"
-                                placeholder="••••••••"
+                                placeholder="Enter your password"
                                 value={password}
                                 onChange={e => setPassword(e.target.value)}
                                 required
@@ -82,6 +82,10 @@ export default function LoginPage() {
                     </button>
                 </form>
 
+                <p className="text-muted" style={{ marginTop: '1rem', fontSize: '0.85rem', textAlign: 'center' }}>
+                    Forgot your password? Contact FarmLink support for account recovery.
+                </p>
+
                 <div className="auth-footer">
                     <p>Don't have an account? <Link href="/register" className="auth-link">Sign up</Link></p>
                 </div>
@@ -89,3 +93,4 @@ export default function LoginPage() {
         </div>
     );
 }
+

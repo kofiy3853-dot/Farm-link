@@ -114,15 +114,18 @@ export default function AdminLogisticsPage() {
                                     <td style={{ padding: '1rem', color: 'var(--text-main)', fontSize: '0.85rem', fontFamily: 'monospace', fontWeight: 600 }}>
                                         TRK-{delivery.id.substring(0, 8).toUpperCase()}
                                     </td>
-                                    <td style={{ padding: '1rem', color: 'var(--text-muted)' }}>
-                                        <div style={{ color: 'var(--text-main)', fontWeight: 500 }}>{delivery.product?.farmer?.name || 'Unknown'}</div>
+                                    <td style={{ padding: '1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }} suppressHydrationWarning>
+                                        {new Date(delivery.createdAt).toLocaleDateString()}
+                                    </td>
+                                    <td style={{ padding: '1rem', color: 'var(--text-main)', fontWeight: 500 }}>
+                                        {delivery.product?.farmer?.name || 'Unknown'}
+                                    </td>
+                                    <td style={{ padding: '1rem', color: 'var(--text-main)', fontWeight: 500 }}>
+                                        {delivery.customer?.name || 'Unknown'}
                                     </td>
                                     <td style={{ padding: '1rem', color: 'var(--text-muted)' }}>
-                                        <div style={{ color: 'var(--text-main)', fontWeight: 500 }}>{delivery.customer?.name || 'Unknown'}</div>
-                                    </td>
-                                    <td style={{ padding: '1rem', color: 'var(--text-muted)' }}>
-                                        <div style={{ fontWeight: 600 }}>{delivery.product?.name || 'Unknown Cargo'}</div>
-                                        <div style={{ fontSize: '0.8rem' }}>Qty: {delivery.quantity}</div>
+                                        <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{delivery.product?.name || 'Unknown Cargo'}</div>
+                                        <div style={{ fontSize: '0.8rem' }}>Qty: {delivery.quantity} MT · GH₵ {delivery.totalprice?.toFixed(2)}</div>
                                     </td>
                                     <td style={{ padding: '1rem', textAlign: 'center' }}>
                                         <span style={{

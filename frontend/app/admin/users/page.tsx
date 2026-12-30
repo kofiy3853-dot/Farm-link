@@ -18,7 +18,8 @@ export default function AdminUsersPage() {
     const fetchUsers = async () => {
         try {
             const response = await api.get('/admin/users');
-            setUsers(response.data);
+            const payload = response.data;
+            setUsers(Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : []);
         } catch {
             console.error('Failed to fetch users');
             toast.error('Failed to load users');
@@ -122,6 +123,7 @@ export default function AdminUsersPage() {
                                             >
                                                 <option value="CUSTOMER">Customer</option>
                                                 <option value="FARMER">Farmer</option>
+                                                <option value="LOGISTICS">Logistics</option>
                                                 <option value="ADMIN">Admin</option>
                                             </select>
                                         </td>

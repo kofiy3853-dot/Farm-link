@@ -6,6 +6,7 @@ import { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, MessageSquare, MapPin, Package, Star, Calendar, ArrowLeft, Leaf } from 'lucide-react';
 import api from '@/lib/api';
+import { GHANA_REGIONS } from '@/lib/ghanaRegions';
 
 export default function FarmerProfilePage({ params: paramsPromise }: { params: Promise<{ farmerId: string }> }) {
     const params = use(paramsPromise);
@@ -19,7 +20,7 @@ export default function FarmerProfilePage({ params: paramsPromise }: { params: P
             try {
                 // Fetch Farmer details
                 const userRes = await api.get(`/users/${params.farmerId}`);
-                if (userRes.data.role !== 'FARMER') throw new Error("User is not a verified seller.");
+                if (userRes.data.role !== 'FARMER') throw new Error("This account is not a seller.");
                 setFarmer(userRes.data);
 
                 // Fetch Farmer's listings
@@ -35,7 +36,7 @@ export default function FarmerProfilePage({ params: paramsPromise }: { params: P
         fetchFarmerProfile();
     }, [params.farmerId]);
 
-    if (isLoading) return <div style={{ padding: '6rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading Verified Seller Profile...</div>;
+    if (isLoading) return <div style={{ padding: '6rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading seller profile...</div>;
     if (error) return <div style={{ padding: '6rem', textAlign: 'center', color: '#ef4444' }}>{error}</div>;
 
     const memberSince = new Date(farmer.createdAt).getFullYear();
@@ -79,7 +80,13 @@ export default function FarmerProfilePage({ params: paramsPromise }: { params: P
                 <div style={{ display: 'flex', gap: '3rem', paddingLeft: '3rem', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
                     <div style={{ textAlign: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '2.5rem', fontWeight: 800, color: '#f59e0b', lineHeight: 1, marginBottom: '0.5rem' }}>
-                            {farmer.rating} <Star size={24} fill="#f59e0b" color="#f59e0b" />
+                            {farmer.rating && farmer.rating > 0 ? (
+                                <>
+                                    {farmer.rating.toFixed(1)} <Star size={24} fill="#f59e0b" color="#f59e0b" />
+                                </>
+                            ) : (
+                                'No ratings'
+                            )}
                         </div>
                         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Supplier Rating</p>
                     </div>
@@ -118,7 +125,7 @@ export default function FarmerProfilePage({ params: paramsPromise }: { params: P
                             <div style={{ position: 'absolute', top: '1rem', left: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                                 {product.isOrganic && (
                                     <div style={{ padding: '4px 10px', backgroundColor: '#10b981', color: 'white', fontSize: '0.7rem', fontWeight: 700, borderRadius: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                        Certified Organic
+                                        Organic
                                     </div>
                                 )}
                                 {product.isSoldOut && (

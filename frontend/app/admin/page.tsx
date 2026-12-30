@@ -3,27 +3,17 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Users, Sprout, ShoppingCart, Activity, ShieldAlert, ArrowUpRight } from 'lucide-react';
+import { Users, Sprout, ShoppingCart, Activity, ShieldAlert, TrendingUp, Package } from 'lucide-react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export default function AdminDashboardPage() {
     const [stats, setStats] = useState<any>(null);
+    const [revenueTrend, setRevenueTrend] = useState<any[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const { user, isAuthenticated } = useAuthStore();
     const router = useRouter();
-
-    // Mock data for the activity graph
-    const activityData = [
-        { name: 'Mon', transactions: 4000, revenue: 2400 },
-        { name: 'Tue', transactions: 3000, revenue: 1398 },
-        { name: 'Wed', transactions: 2000, revenue: 9800 },
-        { name: 'Thu', transactions: 2780, revenue: 3908 },
-        { name: 'Fri', transactions: 1890, revenue: 4800 },
-        { name: 'Sat', transactions: 2390, revenue: 3800 },
-        { name: 'Sun', transactions: 3490, revenue: 4300 },
-    ];
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -37,8 +27,14 @@ export default function AdminDashboardPage() {
 
     const fetchStats = async () => {
         try {
-            const response = await api.get('/admin/stats');
-            setStats(response.data);
+            const [statsRes, analyticsRes] = await Promise.allSettled([
+                api.get('/admin/stats'),
+                api.get('/admin/analytics'),
+            ]);
+            if (statsRes.status === 'fulfilled') setStats(statsRes.value.data);
+            if (analyticsRes.status === 'fulfilled') {
+                setRevenueTrend(analyticsRes.value.data?.revenueTrend ?? []);
+            }
         } catch {
             console.error('Failed to fetch admin stats');
         } finally {
@@ -110,38 +106,48 @@ export default function AdminDashboardPage() {
                 </div>
             </div>
 
-            {/* Real-time Graph */}
+            {/* Revenue trend — real 30-day data */}
             <div className="glass-card" style={{ padding: '2rem', marginBottom: '3rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-                    <h3 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-main)' }}>Weekly Market Activity</h3>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--primary-color)', fontSize: '0.875rem', fontWeight: 600 }}>
-                        <ArrowUpRight size={16} /> +14.2% Growth
-                    </span>
+                    <div>
+                        <h3 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>30-Day Revenue Trend</h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.25rem 0 0' }}>Live from completed and in-progress orders</p>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <TrendingUp size={16} color="var(--primary-color)" />
+                        <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--primary-color)' }}>
+                            {revenueTrend.length} days tracked
+                        </span>
+                    </div>
                 </div>
-                <div style={{ width: '100%', height: 350 }}>
-                    <ResponsiveContainer>
-                        <AreaChart data={activityData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                            <defs>
-                                <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor="var(--primary-color)" stopOpacity={0.3} />
-                                    <stop offset="95%" stopColor="var(--primary-color)" stopOpacity={0} />
-                                </linearGradient>
-                                <linearGradient id="colorTransactions" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                                </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-                            <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
-                            <YAxis stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `$${value}`} />
-                            <Tooltip
-                                contentStyle={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-main)' }}
-                                itemStyle={{ color: 'var(--text-main)' }}
-                            />
-                            <Area type="monotone" dataKey="transactions" stroke="#3b82f6" fillOpacity={1} fill="url(#colorTransactions)" />
-                            <Area type="monotone" dataKey="revenue" stroke="var(--primary-color)" fillOpacity={1} fill="url(#colorRevenue)" />
-                        </AreaChart>
-                    </ResponsiveContainer>
+                <div style={{ width: '100%', height: 300 }}>
+                    {revenueTrend.length > 0 ? (
+                        <ResponsiveContainer>
+                            <AreaChart data={revenueTrend} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
+                                <defs>
+                                    <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="var(--primary-color)" stopOpacity={0.25} />
+                                        <stop offset="95%" stopColor="var(--primary-color)" stopOpacity={0} />
+                                    </linearGradient>
+                                </defs>
+                                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                                <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false}
+                                    tickFormatter={(v) => { const d = new Date(v); return `${d.getMonth()+1}/${d.getDate()}`; }} />
+                                <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `₵${v}`} />
+                                <Tooltip
+                                    contentStyle={{ backgroundColor: '#1e2522', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }}
+                                    itemStyle={{ color: '#fff' }}
+                                    formatter={(v: any) => [`GH₵${parseFloat(v).toFixed(2)}`, 'Revenue']}
+                                    labelFormatter={(l) => new Date(l).toLocaleDateString()}
+                                />
+                                <Area type="monotone" dataKey="revenue" stroke="var(--primary-color)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorRevenue)" dot={false} />
+                            </AreaChart>
+                        </ResponsiveContainer>
+                    ) : (
+                        <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+                            No revenue data yet — appears once orders are placed.
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -182,7 +188,7 @@ export default function AdminDashboardPage() {
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Buyer: {order.customer.name}</p>
                                 </div>
                                 <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                                    ${order.product.price.toFixed(2)}
+                                    GH₵ {(order.totalprice ?? (order.quantity * order.product.price)).toFixed(2)}
                                 </span>
                             </div>
                         ))}

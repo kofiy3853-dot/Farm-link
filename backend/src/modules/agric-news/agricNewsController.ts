@@ -1,61 +1,66 @@
 import type { Request, Response } from 'express';
 import { prisma } from '../../config/prisma.js';
+import { asyncHandler } from '../../utils/AppError.js';
+import { fetchAndProcessNews } from './agricNewsFetcher.js';
 
 export class AgricNewsController {
-    // 1. Get Latest Agric News
-    static async getLatestNews(req: Request, res: Response) {
-        try {
-            const limit = parseInt(req.query.limit as string) || 20;
+    static getLatestNews = asyncHandler(async (req: Request, res: Response) => {
+        const requested = Number(req.query.limit);
+        const take = Number.isFinite(requested) ? Math.min(Math.max(1, Math.floor(requested)), 100) : 20;
 
-            const news = await prisma.agricNews.findMany({
-                orderBy: { published_at: 'desc' },
-                take: limit,
-            });
+        const news = await prisma.agricNews.findMany({
+            orderBy: { published_at: 'desc' },
+            take,
+        });
 
-            res.json({ news });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+        res.json({ news });
+    });
+
+    static getNewsByCategory = asyncHandler(async (req: Request, res: Response) => {
+        const category = String(req.params.category ?? '').trim();
+        const requested = Number(req.query.limit);
+        const take = Number.isFinite(requested) ? Math.min(Math.max(1, Math.floor(requested)), 100) : 20;
+
+        const news = await prisma.agricNews.findMany({
+            where: { category: { contains: category, mode: 'insensitive' } },
+            orderBy: { published_at: 'desc' },
+            take,
+        });
+
+        res.json({ news });
+    });
+
+    static getNewsArticle = asyncHandler(async (req: Request, res: Response) => {
+        const article = await prisma.agricNews.findUnique({
+            where: { id: req.params.id as string },
+        });
+
+        if (!article) {
+            res.status(404).json({ success: false, error: 'Article not found', code: 'NOT_FOUND' });
+            return;
         }
-    }
 
-    // 2. Get News By Category
-    static async getNewsByCategory(req: Request, res: Response) {
-        try {
-            const { category } = req.params;
-            const limit = parseInt(req.query.limit as string) || 20;
+        res.json({ article });
+    });
 
-            const baseCategory = category ? String(category).trim() : 'Crops';
-
-            const news = await prisma.agricNews.findMany({
-                where: {
-                    category: {
-                        contains: baseCategory,
-                        mode: 'insensitive'
-                    }
-                },
-                orderBy: { published_at: 'desc' },
-                take: limit,
-            });
-
-            res.json({ news });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+    // Dev-only: wipe mock articles and trigger a fresh fetch immediately.
+    // Only available when NEWS_API_KEY is set and NODE_ENV !== 'production'.
+    static refreshNews = asyncHandler(async (_req: Request, res: Response) => {
+        if (process.env.NODE_ENV === 'production') {
+            res.status(403).json({ error: 'Not available in production' });
+            return;
         }
-    }
 
-    // 3. Get Single News Article 
-    static async getNewsArticle(req: Request, res: Response) {
-        try {
-            const { id } = req.params;
-            const article = await prisma.agricNews.findFirst({
-                where: { id: id || '' }
-            });
+        // Delete articles whose URLs are the stable mock placeholders
+        const deleted = await prisma.agricNews.deleteMany({
+            where: { url: { startsWith: 'https://farmlink.example/mock/' } },
+        });
 
-            if (!article) return res.status(404).json({ error: 'Article not found' });
+        // Fire-and-forget — fetch will log its own progress
+        void fetchAndProcessNews();
 
-            res.json({ article });
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        res.json({
+            message: `Deleted ${deleted.count} mock article(s). Fresh fetch started — check server logs.`,
+        });
+    });
 }

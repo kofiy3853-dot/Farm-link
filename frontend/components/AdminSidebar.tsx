@@ -11,6 +11,7 @@ import {
     ShieldCheck,
     Settings,
     BellRing,
+    ShieldAlert,
     X
 } from 'lucide-react';
 import Link from 'next/link';
@@ -33,6 +34,7 @@ export default function AdminSidebar({ isOpen, setIsOpen }: AdminSidebarProps) {
         { name: 'Analytics', path: '/admin/analytics', icon: BarChart3 },
         { name: 'AI Intelligence', path: '/admin/intelligence', icon: Activity },
         { name: 'Compliance & Security', path: '/admin/compliance', icon: ShieldCheck },
+        { name: 'Disputes', path: '/admin/disputes', icon: ShieldAlert },
         { name: 'Communications', path: '/admin/communications', icon: BellRing },
         { name: 'Settings', path: '/admin/settings', icon: Settings },
     ];

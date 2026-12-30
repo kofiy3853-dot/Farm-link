@@ -13,25 +13,35 @@ model User {
   email    String @unique
   password String
   role     Role   @default(CUSTOMER)
+  phone    String?
+  termsAcceptedAt DateTime?
 
   // V2 Trust & Analytics
   isVerified Boolean @default(false)
-  rating     Float   @default(5.0)
+  rating     Float   @default(0)
   totalSales Int     @default(0)
+  avatarUrl  String?
 
   // V3 Farmer Profile Extension
   farmName        String?
+  farmType        String? // INDIVIDUAL, COOPERATIVE, AGRIBUSINESS
   farmSize        Float? // In acres or hectares
+  farmSizeUnit    String? @default("ACRES")
   experienceYears Int?
   certifications  Json? // Array of certification strings/objects
+  primaryProducts Json? // e.g. ["Maize", "Tomatoes"]
+  region          String?
   district        String?
+  community       String?
+  pickupLocation  String?
+  bio             String?
 
   // V4 Buyer Profile Extension
   businessName      String?
   industryType      String? // Retailer, Exporter, Processor, Restaurant
   businessLicense   String? // URL to uploaded document
   onTimePaymentRate Float   @default(100.0)
-  farmerRating      Float   @default(5.0)
+  farmerRating      Float   @default(0)
 
   // V5 Logistics Provider Extension
   fleetSize           Int     @default(1)
@@ -55,6 +65,8 @@ model User {
   storedInventory   WarehouseInventory[]
 
   createdAt DateTime @default(now())
+
+  @@index([role])
 }
 
 model Product {
@@ -81,14 +93,29 @@ model Product {
   orders    Order[]
   chats     Chat[]
   createdAt DateTime @default(now())
+
+  @@index([farmerId])
+  @@index([category, region])
+  @@index([createdAt])
+  @@index([isSoldOut])
 }
 
 enum Category {
   VEGETABLES
   FRUITS
+  GRAINS
+  TUBERS
+  LEGUMES
+  SPICES
+  NUTS
+  CASH_CROPS
   DAIRY
   MEAT
-  GRAINS
+  POULTRY
+  SEAFOOD
+  LIVESTOCK
+  PROCESSED
+  INPUTS
   OTHER
 }
 
@@ -115,6 +142,11 @@ model Order {
   dispute   Dispute?
   delivery  DeliveryRoute?
   createdAt DateTime       @default(now())
+
+  @@index([customerId])
+  @@index([productId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model Chat {
@@ -125,6 +157,9 @@ model Chat {
   productId  String    @db.ObjectId
   messages   Message[]
   createdAt  DateTime  @default(now())
+
+  @@index([customerId])
+  @@index([productId])
 }
 
 model Message {
@@ -145,6 +180,9 @@ model Message {
   readStatus   MessageReadStatus   @default(unread)
   deleteStatus MessageDeleteStatus @default(notDeleted)
   createdAt    DateTime            @default(now())
+
+  @@index([chatId, createdAt])
+  @@index([senderId])
 }
 
 enum MessageType {
@@ -176,6 +214,9 @@ model Notification {
   message   String
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@index([createdAt])
 }
 
 enum OrderStatus {
@@ -218,6 +259,9 @@ model Transaction {
   reference   String? // e.g. MoMo reference, Order ID
   description String?
   createdAt   DateTime @default(now())
+
+  @@index([walletId, createdAt])
+  @@index([reference])
 }
 
 model Dispute {
@@ -232,6 +276,9 @@ model Dispute {
   adminNotes  String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([raisedById])
+  @@index([status])
 }
 
 model AuditLog {
@@ -242,6 +289,9 @@ model AuditLog {
   details     Json? // Store before/after states or specific metadata
   performedBy String? // User ID or 'SYSTEM'
   createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
 }
 
 // ==========================================
@@ -262,6 +312,9 @@ model Vehicle {
   deliveryRoutes DeliveryRoute[]
 
   createdAt DateTime @default(now())
+
+  @@index([ownerId])
+  @@index([status])
 }
 
 model DeliveryRoute {
@@ -289,6 +342,10 @@ model DeliveryRoute {
   proofOfDeliveryUrl String? // Photo or signature
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+
+  @@index([driverId])
+  @@index([routeStatus])
+  @@index([createdAt])
 }
 
 model Warehouse {
@@ -304,6 +361,8 @@ model Warehouse {
   pricingPerMT    Float                @default(0) // Cost per MT per day
   inventories     WarehouseInventory[]
   createdAt       DateTime             @default(now())
+
+  @@index([managerId])
 }
 
 model WarehouseInventory {
@@ -317,6 +376,9 @@ model WarehouseInventory {
   storedAt    DateTime  @default(now())
   expiryDate  DateTime?
   status      String    @default("STORED") // STORED, DISPATCHED
+
+  @@index([warehouseId, status])
+  @@index([ownerId])
 }
 
 // ==========================================
@@ -335,4 +397,8 @@ model AgricNews {
   region       String?
   published_at DateTime
   created_at   DateTime @default(now())
+
+  @@index([category, published_at])
+  @@index([published_at])
 }
+

@@ -4,6 +4,7 @@
 import { useState, useEffect } from 'react';
 import { BarChart3, TrendingUp, PieChart } from 'lucide-react';
 import api from '@/lib/api';
+import { formatCategory } from '@/lib/productCategories';
 import toast from 'react-hot-toast';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell } from 'recharts';
 
@@ -95,7 +96,7 @@ export default function AdminAnalyticsPage() {
                                 <Tooltip
                                     contentStyle={{ backgroundColor: 'var(--bg-dark)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }}
                                     itemStyle={{ color: '#fff' }}
-                                    formatter={(value: any) => [`$${parseFloat(value).toFixed(2)}`, 'Revenue']}
+                                    formatter={(value: any) => [`GH₵${parseFloat(value).toFixed(2)}`, 'Revenue']}
                                     labelFormatter={(label) => <span suppressHydrationWarning>{new Date(label).toLocaleDateString()}</span>}
                                 />
                                 <Area type="monotone" dataKey="revenue" stroke="var(--primary-color)" strokeWidth={3} fillOpacity={1} fill="url(#colorRevenue)" />
@@ -121,7 +122,7 @@ export default function AdminAnalyticsPage() {
                                         outerRadius={120}
                                         paddingAngle={5}
                                         dataKey="value"
-                                        label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                                        label={({ name, percent }) => `${formatCategory(String(name ?? ''))} ${((percent || 0) * 100).toFixed(0)}%`}
                                     >
                                         {productCategories.map((entry: any, index: number) => (
                                             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />

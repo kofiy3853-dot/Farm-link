@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
 import NanaAssistant from "@/components/NanaAssistant";
 import "./globals.css";
 
@@ -20,6 +21,7 @@ export default function RootLayout({
         <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", paddingTop: "80px" }}>
           {children}
         </main>
+        <Footer />
         <NanaAssistant />
       </body>
     </html>

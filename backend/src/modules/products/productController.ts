@@ -1,129 +1,74 @@
-import type { Request, Response } from "express";
-import { ProductService } from "./productService.js";
+import type { Request, Response } from 'express';
+import { ProductService, type ProductInput, type ProductMedia } from './productService.js';
+import { asyncHandler } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
+import type { UploadedFiles } from '../../middlewares/uploadMiddleware.js';
+
+function extractMedia(req: Request): ProductMedia {
+    const files = req.files as UploadedFiles;
+    const imagePaths = files?.images?.map((file) => file.path) ?? [];
+    const videoPath = files?.video?.[0]?.path;
+
+    let imageOrder: string[] | undefined;
+    if (typeof req.body?.imageOrder === 'string') {
+        try {
+            const parsed: unknown = JSON.parse(req.body.imageOrder);
+            if (Array.isArray(parsed) && parsed.every((value) => typeof value === 'string')) {
+                imageOrder = parsed as string[];
+            }
+        } catch {
+            // Ignore malformed optional ordering hints.
+        }
+    }
+
+    return {
+        ...(imagePaths.length > 0 ? { imagePaths } : {}),
+        ...(videoPath ? { videoPath } : {}),
+        ...(imageOrder ? { imageOrder } : {}),
+    };
+}
 
 export class ProductController {
-  static async create(req: Request, res: Response) {
-    try {
-      const {
-        name, price, description, category,
-        region, availableQuantity, minOrderQuantity,
-        qualityGrade, isOrganic, harvestDate, isSoldOut
-      } = req.body;
-      // @ts-ignore
-      const farmerId = req.user.id;
+    static create = asyncHandler(async (req: Request, res: Response) => {
+        const product = await ProductService.createProduct(
+            currentUser(req).id,
+            req.body as ProductInput,
+            extractMedia(req)
+        );
+        res.status(201).json(product);
+    });
 
-      let imagePaths: string[] = [];
-      let videoPath: string | undefined = undefined;
+    static getAll = asyncHandler(async (req: Request, res: Response) => {
+        const products = await ProductService.getAllProducts(req.query as Record<string, unknown>);
+        res.json(products);
+    });
 
-      if (req.files) {
-        const files = req.files as { [fieldname: string]: Express.Multer.File[] };
-        if (files["images"] && files["images"].length > 0) {
-          imagePaths = files["images"].map(f => f.path);
+    static getById = asyncHandler(async (req: Request, res: Response) => {
+        const product = await ProductService.getProductById(req.params.id as string);
+        if (!product) {
+            res.status(404).json({ error: 'Product not found' });
+            return;
         }
-        if (files["video"] && files["video"].length > 0 && files["video"][0]) {
-          videoPath = files["video"][0].path;
-        }
-      }
+        res.json(product);
+    });
 
-      const product = await ProductService.createProduct({
-        farmerId,
-        name,
-        price: parseFloat(price),
-        description,
-        category,
-        imagePaths,
-        videoPath,
-        region,
-        availableQuantity: availableQuantity !== undefined ? parseInt(availableQuantity) : undefined,
-        minOrderQuantity: minOrderQuantity !== undefined ? parseInt(minOrderQuantity) : undefined,
-        qualityGrade,
-        isOrganic: isOrganic === 'true' || isOrganic === true,
-        harvestDate: harvestDate ? new Date(harvestDate) : undefined,
-        isSoldOut: isSoldOut === 'true' || isSoldOut === true
-      });
-      res.status(201).json(product);
-    } catch (error: any) {
-      res.status(400).json({ error: error.message });
-    }
-  }
+    static getMine = asyncHandler(async (req: Request, res: Response) => {
+        const products = await ProductService.getProductsByFarmer(currentUser(req).id);
+        res.json(products);
+    });
 
-  static async getAll(req: Request, res: Response) {
-    try {
-      // Pass the entire query object to the service to handle V2 complex filters
-      const products = await ProductService.getAllProducts(req.query);
-      res.json(products);
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
-    }
-  }
+    static update = asyncHandler(async (req: Request, res: Response) => {
+        const product = await ProductService.updateProduct(
+            req.params.id as string,
+            currentUser(req),
+            req.body as ProductInput,
+            extractMedia(req)
+        );
+        res.json(product);
+    });
 
-  static async getById(req: Request<{ id: string }>, res: Response) {
-    try {
-      const { id } = req.params;
-      if (!id) return res.status(400).json({ error: "Missing id" });
-      const product = await ProductService.getProductById(id);
-      if (!product) return res.status(404).json({ error: "Not found" });
-      res.json(product);
-    } catch (error: any) {
-      res.status(400).json({ error: error.message });
-    }
-  }
-
-  static async update(req: Request<{ id: string }>, res: Response) {
-    try {
-      const { id } = req.params;
-      if (!id) return res.status(400).json({ error: "Missing id" });
-      const {
-        name, price, description, category,
-        region, availableQuantity, minOrderQuantity,
-        qualityGrade, isOrganic, harvestDate, isSoldOut,
-        imageOrder // V2: Array of existing URLs in new order
-      } = req.body;
-
-      let imagePaths: string[] = [];
-      let videoPath: string | undefined = undefined;
-
-      if (req.files) {
-        const files = req.files as { [fieldname: string]: Express.Multer.File[] };
-        if (files["images"] && files["images"].length > 0) {
-          imagePaths = files["images"].map(f => f.path);
-        }
-        if (files["video"] && files["video"].length > 0 && files["video"][0]) {
-          videoPath = files["video"][0].path;
-        }
-      }
-
-      const product = await ProductService.updateProduct(
-        id,
-        name,
-        price !== undefined ? parseFloat(price) : undefined,
-        description,
-        category,
-        imagePaths,
-        videoPath,
-        isSoldOut !== undefined ? (isSoldOut === "true" || isSoldOut === true) : undefined,
-        region,
-        availableQuantity !== undefined ? parseInt(availableQuantity) : undefined,
-        minOrderQuantity !== undefined ? parseInt(minOrderQuantity) : undefined,
-        qualityGrade,
-        isOrganic === "true" || isOrganic === true,
-        harvestDate ? new Date(harvestDate) : undefined,
-        imageOrder ? JSON.parse(imageOrder) : undefined // Pass the order
-      );
-      res.json(product);
-    } catch (error: any) {
-      res.status(400).json({ error: error.message });
-    }
-  }
-
-  static async remove(req: Request<{ id: string }>, res: Response) {
-    try {
-      const { id } = req.params;
-      if (!id) return res.status(400).json({ error: "Missing id" });
-      await ProductService.deleteProduct(id);
-      res.json({ message: "Product deleted" });
-    } catch (error: any) {
-      res.status(400).json({ error: error.message });
-    }
-  }
+    static remove = asyncHandler(async (req: Request, res: Response) => {
+        await ProductService.deleteProduct(req.params.id as string, currentUser(req));
+        res.json({ message: 'Product deleted' });
+    });
 }

@@ -1,72 +1,67 @@
-import type { Request, Response } from "express";
-import { ChatService } from "./chatService.js";
+import type { Request, Response } from 'express';
+import { ChatService } from './chatService.js';
+import { asyncHandler } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
+import { emitToChat, notifyChatRecipient } from '../../socket/index.js';
+import logger from '../../config/logger.js';
 
 export class ChatController {
-    static async getChats(req: Request, res: Response) {
+    static getChats = asyncHandler(async (req: Request, res: Response) => {
+        const actor = currentUser(req);
+        const chats = await ChatService.getUserChats(actor.id, actor.role);
+        res.json(chats);
+    });
+
+    static getChatById = asyncHandler(async (req: Request, res: Response) => {
+        const chat = await ChatService.getChatById(req.params.id as string, currentUser(req));
+        res.json(chat);
+    });
+
+    static createChat = asyncHandler(async (req: Request, res: Response) => {
+        const actor = currentUser(req);
+        const { productId } = req.body as { productId: string };
+        const chat = await ChatService.createChat(actor.id, productId);
+        res.status(201).json(chat);
+    });
+
+    static getMessages = asyncHandler(async (req: Request, res: Response) => {
+        const messages = await ChatService.getChatMessages(
+            req.params.id as string,
+            currentUser(req)
+        );
+        res.json(messages);
+    });
+
+    static sendMessage = asyncHandler(async (req: Request, res: Response) => {
+        const actor = currentUser(req);
+        const chatId = req.params.id as string;
+        const body = req.body as {
+            content: string;
+            type?: 'TEXT' | 'OFFER' | 'CONTRACT';
+            offerPrice?: number;
+            offerQuantity?: number;
+        };
+
+        // Ownership is checked before the message row is created.
+        await ChatService.assertAccess(chatId, actor);
+
+        const message = await ChatService.sendMessage(chatId, actor.id, body.content, {
+            ...(body.type !== undefined ? { type: body.type } : {}),
+            ...(body.offerPrice !== undefined ? { offerPrice: body.offerPrice } : {}),
+            ...(body.offerQuantity !== undefined ? { offerQuantity: body.offerQuantity } : {}),
+        });
+
+        // Push the message to both participants in real time (socket clients).
+        emitToChat(chatId, 'receive_message', message);
+
+        // REST sends must badge the recipient too — previously only the socket
+        // path created notifications, so REST-originated messages produced no badge.
         try {
-            // @ts-ignore
-            const userId = req.user.id;
-            const chats = await ChatService.getUserChats(userId);
-            res.json(chats);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+            await notifyChatRecipient(chatId, actor.id);
+        } catch (error) {
+            logger.warn(`Failed to notify chat recipient: ${error}`);
         }
-    }
 
-    static async getChatById(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            if (!id) return res.status(400).json({ error: "Missing id" });
-            const chat = await ChatService.getChatById(id);
-            if (!chat) return res.status(404).json({ error: "Chat not found" });
-            res.json(chat);
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
-
-    static async createChat(req: Request, res: Response) {
-        try {
-            const { productId } = req.body;
-            // @ts-ignore
-            const customerId = req.user.id;
-
-            if (!productId) {
-                return res.status(400).json({ error: "Product ID is required" });
-            }
-
-            const chat = await ChatService.createChat(customerId, productId);
-            res.status(201).json(chat);
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
-
-    static async getMessages(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            if (!id) return res.status(400).json({ error: "Missing chat id" });
-            const messages = await ChatService.getChatMessages(id);
-            res.json(messages);
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
-
-    static async sendMessage(req: Request<{ id: string }>, res: Response) {
-        try {
-            const { id } = req.params;
-            const { content } = req.body;
-            // @ts-ignore
-            const senderId = req.user.id;
-
-            if (!id) return res.status(400).json({ error: "Missing chat id" });
-            if (!content) return res.status(400).json({ error: "Message content is required" });
-
-            const message = await ChatService.sendMessage(id, senderId, content);
-            res.status(201).json(message);
-        } catch (error: any) {
-            res.status(400).json({ error: error.message });
-        }
-    }
+        res.status(201).json(message);
+    });
 }

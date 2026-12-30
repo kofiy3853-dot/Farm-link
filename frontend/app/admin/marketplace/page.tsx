@@ -3,11 +3,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { ShoppingBag, Search, Trash2, AlertTriangle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ShoppingBag, Search, Trash2, Eye } from 'lucide-react';
 import api from '@/lib/api';
+import { formatCategory } from '@/lib/productCategories';
 import toast from 'react-hot-toast';
 
 export default function AdminMarketplacePage() {
+    const router = useRouter();
     const [products, setProducts] = useState<any[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -19,7 +22,8 @@ export default function AdminMarketplacePage() {
     const fetchProducts = async () => {
         try {
             const response = await api.get('/admin/products');
-            setProducts(response.data);
+            const payload = response.data;
+            setProducts(Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : []);
         } catch {
             console.error('Failed to fetch products');
             toast.error('Failed to load marketplace listings');
@@ -53,8 +57,8 @@ export default function AdminMarketplacePage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <ShoppingBag size={36} color="var(--primary-color)" />
                     <div>
-                        <h1 className="heading-2">Marketplace Control</h1>
-                        <p className="text-muted" style={{ marginTop: '0.25rem' }}>Moderate active produce listings and monitor platform integrity.</p>
+                        <h1 className="heading-2">Listings</h1>
+                        <p className="text-muted" style={{ marginTop: '0.25rem' }}>Browse every listing on the platform and remove ones that break the rules.</p>
                     </div>
                 </div>
 
@@ -112,11 +116,11 @@ export default function AdminMarketplacePage() {
                                                 color: '#3b82f6',
                                                 textTransform: 'uppercase'
                                             }}>
-                                                {product.category}
+                                                {formatCategory(product.category)}
                                             </span>
                                         </td>
                                         <td style={{ padding: '1rem', color: 'var(--text-muted)' }}>
-                                            <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>${product.price.toFixed(2)}</div>
+                                            <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>GH₵ {product.price.toFixed(2)}</div>
                                             <div style={{ fontSize: '0.85rem' }}>Qty: {product.quantity}</div>
                                         </td>
                                         <td style={{ padding: '1rem', color: 'var(--text-muted)' }}>
@@ -129,19 +133,20 @@ export default function AdminMarketplacePage() {
                                         <td style={{ padding: '1rem', textAlign: 'right' }}>
                                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                                                 <button
+                                                    onClick={() => router.push(`/products/${product.id}`)}
                                                     style={{
                                                         background: 'transparent',
                                                         border: 'none',
-                                                        color: '#f59e0b',
+                                                        color: '#3b82f6',
                                                         cursor: 'pointer',
                                                         padding: '6px',
                                                         borderRadius: '4px',
                                                         transition: 'background-color 0.2s'
                                                     }}
-                                                    className="hover:bg-yellow-900/20"
-                                                    title="Flag for review"
+                                                    className="hover:bg-blue-900/20"
+                                                    title="View listing"
                                                 >
-                                                    <AlertTriangle size={18} />
+                                                    <Eye size={18} />
                                                 </button>
                                                 <button
                                                     onClick={() => handleDeleteProduct(product.id)}

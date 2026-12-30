@@ -1,156 +1,180 @@
-import type { Request, Response } from "express";
-import { prisma } from "../../config/prisma.js";
+import type { Request, Response } from 'express';
+import { prisma } from '../../config/prisma.js';
+import { asyncHandler, conflict, forbidden, notFound } from '../../utils/AppError.js';
+import { currentUser } from '../../middlewares/authMiddleware.js';
 
 export class WarehouseController {
-    // 1. Create a warehouse
-    static async createWarehouse(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const managerId = req.user.id;
-            const { name, location, totalCapacityMT, hasColdStorage, operatingHours, pricingPerMT } = req.body;
+    static createWarehouse = asyncHandler(async (req: Request, res: Response) => {
+        const managerId = currentUser(req).id;
+        const { name, location, totalCapacityMT, hasColdStorage, operatingHours, pricingPerMT } =
+            req.body as {
+                name: string;
+                location: string;
+                totalCapacityMT: number;
+                hasColdStorage?: boolean;
+                operatingHours?: string;
+                pricingPerMT?: number;
+            };
 
-            const warehouse = await prisma.warehouse.create({
-                data: {
-                    managerId,
-                    name,
-                    location,
-                    totalCapacityMT: parseFloat(totalCapacityMT),
-                    hasColdStorage,
-                    operatingHours,
-                    pricingPerMT: parseFloat(pricingPerMT || 0)
-                }
-            });
+        const warehouse = await prisma.warehouse.create({
+            data: {
+                managerId,
+                name,
+                location,
+                totalCapacityMT,
+                ...(hasColdStorage !== undefined ? { hasColdStorage } : {}),
+                ...(operatingHours !== undefined ? { operatingHours } : {}),
+                ...(pricingPerMT !== undefined ? { pricingPerMT } : {}),
+            },
+        });
 
-            res.status(201).json(warehouse);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        res.status(201).json(warehouse);
+    });
 
-    // 2. Get my warehouses
-    static async getMyWarehouses(req: Request, res: Response) {
-        try {
-            // @ts-ignore
-            const managerId = req.user.id;
-
-            const warehouses = await prisma.warehouse.findMany({
-                where: { managerId },
-                include: {
-                    inventories: true
+    static getMyWarehouses = asyncHandler(async (req: Request, res: Response) => {
+        const warehouses = await prisma.warehouse.findMany({
+            where: { managerId: currentUser(req).id },
+            include: {
+                inventories: {
+                    include: {
+                        owner: { select: { id: true, name: true, email: true } },
+                    },
+                    orderBy: { storedAt: 'desc' },
                 },
-                orderBy: { createdAt: 'desc' }
-            });
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 100,
+        });
+        res.json(warehouses);
+    });
 
-            res.json(warehouses);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
+    static updateWarehouse = asyncHandler(async (req: Request, res: Response) => {
+        const managerId = currentUser(req).id;
+        const id = req.params.id as string;
+        const { name, location, totalCapacityMT, hasColdStorage, operatingHours, pricingPerMT } =
+            req.body as {
+                name?: string;
+                location?: string;
+                totalCapacityMT?: number;
+                hasColdStorage?: boolean;
+                operatingHours?: string;
+                pricingPerMT?: number;
+            };
+
+        const existing = await prisma.warehouse.findUnique({ where: { id } });
+        if (!existing) throw notFound('Warehouse not found');
+        if (existing.managerId !== managerId) throw forbidden('You do not manage this warehouse');
+
+        if (totalCapacityMT !== undefined && totalCapacityMT < existing.usedCapacityMT) {
+            throw conflict('Capacity cannot be lower than the quantity currently stored');
         }
-    }
 
-    // 3. Update a warehouse
-    static async updateWarehouse(req: Request<{ id: string }>, res: Response) {
-        try {
-            // @ts-ignore
-            const managerId = req.user.id;
-            const { id } = req.params;
-            const { name, location, totalCapacityMT, hasColdStorage, operatingHours, pricingPerMT } = req.body;
+        const warehouse = await prisma.warehouse.update({
+            where: { id },
+            data: {
+                ...(name !== undefined ? { name } : {}),
+                ...(location !== undefined ? { location } : {}),
+                ...(totalCapacityMT !== undefined ? { totalCapacityMT } : {}),
+                ...(hasColdStorage !== undefined ? { hasColdStorage } : {}),
+                ...(operatingHours !== undefined ? { operatingHours } : {}),
+                ...(pricingPerMT !== undefined ? { pricingPerMT } : {}),
+            },
+        });
 
-            const existing = await prisma.warehouse.findUnique({ where: { id } });
-            if (!existing || existing.managerId !== managerId) {
-                return res.status(404).json({ error: "Warehouse not found" });
+        res.json(warehouse);
+    });
+
+    static addInventory = asyncHandler(async (req: Request, res: Response) => {
+        const managerId = currentUser(req).id;
+        const warehouseId = req.params.warehouseId as string;
+        const { ownerId, ownerEmail, productName, quantityMT, expiryDate } = req.body as {
+            ownerId?: string;
+            ownerEmail?: string;
+            productName: string;
+            quantityMT: number;
+            expiryDate?: Date;
+        };
+
+        let resolvedOwnerId = managerId;
+        if (ownerId) {
+            const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { id: true } });
+            if (!owner) throw notFound('Inventory owner user not found');
+            resolvedOwnerId = owner.id;
+        } else if (ownerEmail) {
+            const owner = await prisma.user.findUnique({ where: { email: ownerEmail }, select: { id: true } });
+            if (!owner) throw notFound(`No user found with email ${ownerEmail}`);
+            resolvedOwnerId = owner.id;
+        }
+
+        const inventory = await prisma.$transaction(async (tx) => {
+            const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
+            if (!warehouse) throw notFound('Warehouse not found');
+            if (warehouse.managerId !== managerId) {
+                throw forbidden('You do not manage this warehouse');
+            }
+            if (warehouse.usedCapacityMT + quantityMT > warehouse.totalCapacityMT) {
+                throw conflict('Not enough warehouse capacity');
             }
 
-            const warehouse = await prisma.warehouse.update({
-                where: { id },
+            // Conditional update keeps capacity consistent under concurrent writes.
+            const updated = await tx.warehouse.updateMany({
+                where: {
+                    id: warehouseId,
+                    usedCapacityMT: { lte: warehouse.totalCapacityMT - quantityMT },
+                },
+                data: { usedCapacityMT: { increment: quantityMT } },
+            });
+            if (updated.count !== 1) throw conflict('Not enough warehouse capacity');
+
+            return tx.warehouseInventory.create({
                 data: {
-                    ...(name && { name }),
-                    ...(location && { location }),
-                    ...(totalCapacityMT !== undefined && { totalCapacityMT: parseFloat(totalCapacityMT) }),
-                    ...(hasColdStorage !== undefined && { hasColdStorage }),
-                    ...(operatingHours && { operatingHours }),
-                    ...(pricingPerMT !== undefined && { pricingPerMT: parseFloat(pricingPerMT) })
-                }
+                    warehouseId,
+                    ownerId: resolvedOwnerId,
+                    productName,
+                    quantityMT,
+                    ...(expiryDate ? { expiryDate } : {}),
+                },
+                include: {
+                    owner: { select: { id: true, name: true, email: true } },
+                },
+            });
+        });
+
+        res.status(201).json(inventory);
+    });
+
+    static dispatchInventory = asyncHandler(async (req: Request, res: Response) => {
+        const managerId = currentUser(req).id;
+        const warehouseId = req.params.warehouseId as string;
+        const inventoryId = req.params.inventoryId as string;
+
+        const inventory = await prisma.$transaction(async (tx) => {
+            const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
+            if (!warehouse) throw notFound('Warehouse not found');
+            if (warehouse.managerId !== managerId) {
+                throw forbidden('You do not manage this warehouse');
+            }
+
+            const record = await tx.warehouseInventory.findUnique({ where: { id: inventoryId } });
+            if (!record || record.warehouseId !== warehouseId || record.status === 'DISPATCHED') {
+                throw notFound('Active inventory record not found');
+            }
+
+            const dispatched = await tx.warehouseInventory.updateMany({
+                where: { id: inventoryId, status: { not: 'DISPATCHED' } },
+                data: { status: 'DISPATCHED' },
+            });
+            if (dispatched.count !== 1) throw conflict('Inventory was already dispatched');
+
+            const nextUsed = Math.max(0, Number((warehouse.usedCapacityMT - record.quantityMT).toFixed(4)));
+            await tx.warehouse.update({
+                where: { id: warehouseId },
+                data: { usedCapacityMT: nextUsed },
             });
 
-            res.json(warehouse);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+            return tx.warehouseInventory.findUnique({ where: { id: inventoryId } });
+        });
 
-    // 4. Record new incoming inventory into a warehouse
-    static async addInventory(req: Request<{ warehouseId: string }>, res: Response) {
-        try {
-            // @ts-ignore
-            const managerId = req.user.id;
-            const { warehouseId } = req.params;
-            const { ownerId, productName, quantityMT, expiryDate } = req.body;
-
-            const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
-            if (!warehouse || warehouse.managerId !== managerId) {
-                return res.status(404).json({ error: "Warehouse not found" });
-            }
-
-            // Check if capacity allows
-            if (warehouse.usedCapacityMT + parseFloat(quantityMT) > warehouse.totalCapacityMT) {
-                return res.status(400).json({ error: "Not enough warehouse capacity" });
-            }
-
-            // Transaction: create inventory record and update warehouse used capacity
-            const result = await prisma.$transaction([
-                prisma.warehouseInventory.create({
-                    data: {
-                        warehouseId,
-                        ownerId,
-                        productName,
-                        quantityMT: parseFloat(quantityMT),
-                        ...(expiryDate && { expiryDate: new Date(expiryDate) })
-                    }
-                }),
-                prisma.warehouse.update({
-                    where: { id: warehouseId },
-                    data: { usedCapacityMT: { increment: parseFloat(quantityMT) } }
-                })
-            ]);
-
-            res.status(201).json(result[0]);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
-
-    // 5. Dispatch or checkout inventory from warehouse
-    static async dispatchInventory(req: Request<{ warehouseId: string, inventoryId: string }>, res: Response) {
-        try {
-            // @ts-ignore
-            const managerId = req.user.id;
-            const { warehouseId, inventoryId } = req.params;
-
-            const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
-            if (!warehouse || warehouse.managerId !== managerId) {
-                return res.status(404).json({ error: "Warehouse not found" });
-            }
-
-            const inventory = await prisma.warehouseInventory.findUnique({ where: { id: inventoryId } });
-            if (!inventory || inventory.warehouseId !== warehouseId || inventory.status === "DISPATCHED") {
-                return res.status(404).json({ error: "Active inventory record not found" });
-            }
-
-            // Transaction: mark inventory as dispatched and reduce warehouse used capacity
-            const result = await prisma.$transaction([
-                prisma.warehouseInventory.update({
-                    where: { id: inventoryId },
-                    data: { status: "DISPATCHED" }
-                }),
-                prisma.warehouse.update({
-                    where: { id: warehouseId },
-                    data: { usedCapacityMT: { decrement: inventory.quantityMT } }
-                })
-            ]);
-
-            res.json(result[0]);
-        } catch (error: any) {
-            res.status(500).json({ error: error.message });
-        }
-    }
+        res.json(inventory);
+    });
 }

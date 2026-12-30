@@ -3,1191 +3,1248 @@
 /* eslint-disable react/no-unescaped-entities */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Package, Edit, Trash2, Leaf, Wallet, ArrowDownRight, ArrowUpRight, ShieldCheck, Landmark, CloudRain, Sun, Wind, Thermometer, Bot, AlertTriangle, Send, Users, MapPin, TrendingUp } from 'lucide-react';
-import api from '@/lib/api';
+import {
+    Plus, Package, Edit, Trash2, Leaf, Wallet, ArrowDownRight, ArrowUpRight,
+    ShieldCheck, Landmark, CloudRain, Sun, Wind, Thermometer, Bot, AlertTriangle,
+    Send, Users, MapPin, TrendingUp, BarChart2, Settings, Home,
+    ChevronRight, RefreshCw, X, Star, CheckCircle, Clock, Boxes,
+} from 'lucide-react';import api from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import toast, { Toaster } from 'react-hot-toast';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell } from 'recharts';
+import {
+    AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
+    ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell,
+} from 'recharts';
+import { GHANA_REGIONS } from '@/lib/ghanaRegions';
+import { PRODUCT_CATEGORIES, formatCategory } from '@/lib/productCategories';
+import { useFarmAiChat } from '@/lib/useFarmAiChat';
+import AiMessageContent from '@/components/AiMessageContent';
 
 const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b'];
 
+const NAV_TABS = [
+    { id: 'OVERVIEW',   label: 'Overview',    icon: Home },
+    { id: 'INVENTORY',  label: 'Inventory',   icon: Boxes },
+    { id: 'ANALYTICS',  label: 'Analytics',   icon: BarChart2 },
+    { id: 'FINANCE',    label: 'Finance',     icon: Wallet },
+    { id: 'ADVISORY',   label: 'AI Advisory', icon: Bot },
+    { id: 'INSIGHTS',   label: 'Insights',    icon: TrendingUp },
+    { id: 'COMMUNITY',  label: 'Community',   icon: Users },
+    { id: 'PROFILE',    label: 'Profile',     icon: Settings },
+];
+
+/* ─── tiny reusable stat card ─────────────────────────────────────────── */
+function StatCard({ label, value, sub, accent, icon: Icon }: {
+    label: string; value: string | number; sub?: string;
+    accent?: string; icon: React.ElementType;
+}) {
+    return (
+        <div style={{
+            background: 'rgba(255,255,255,0.03)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: '16px',
+            padding: '1.5rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.75rem',
+        }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>{label}</span>
+                <span style={{ width: 32, height: 32, borderRadius: '10px', background: accent ? `${accent}18` : 'rgba(16,185,129,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon size={16} color={accent ?? 'var(--primary-color)'} />
+                </span>
+            </div>
+            <div style={{ fontSize: '1.9rem', fontWeight: 800, color: accent ?? 'var(--text-main)', lineHeight: 1 }}>{value}</div>
+            {sub && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{sub}</div>}
+        </div>
+    );
+}
+
+/* ─── section heading ──────────────────────────────────────────────────── */
+function SectionHead({ title, action }: { title: string; action?: React.ReactNode }) {
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>{title}</h2>
+            {action}
+        </div>
+    );
+}
+
 export default function DashboardPage() {
+    type ImageItem = { id: string; type: 'existing' | 'new'; url: string; file?: File };
+
     const [products, setProducts] = useState<any[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [activeTab, setActiveTab] = useState('OVERVIEW');
+    const [sidebarOpen, setSidebarOpen] = useState(false);
+
+    /* modal */
+    const [isModalOpen, setIsModalOpen]       = useState(false);
+    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [editingProductId, setEditingProductId] = useState<string | null>(null);
+    const [imageItems, setImageItems]         = useState<ImageItem[]>([]);
+    const [videoFile, setVideoFile]           = useState<File | null>(null);
+    const [isSubmitting, setIsSubmitting]     = useState(false);
+    const [previewImage, setPreviewImage]     = useState<string | null>(null);
     const [formData, setFormData] = useState({
         name: '', price: '', description: '', category: 'VEGETABLES',
         region: 'Greater Accra', availableQuantity: 10, minOrderQuantity: 1,
-        qualityGrade: 'Standard', isOrganic: false, harvestDate: new Date().toISOString().split('T')[0]
+        qualityGrade: 'Standard', isOrganic: false,
+        harvestDate: new Date().toISOString().split('T')[0],
     });
-    
-    // Video File State
-    const [videoFile, setVideoFile] = useState<File | null>(null);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [activeTab, setActiveTab] = useState('INVENTORY');
 
-    // Helper for resolving Cloudinary DNS issues via Next.js rewrites
-    const getProxiedUrl = (url?: string) => {
-        if (!url) return '';
-        return url.replace('https://res.cloudinary.com', '/media');
-    };
-
-    // Edit Product State
-    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [editingProductId, setEditingProductId] = useState<string | null>(null);
-
-    // V2 Image Management State
-    type ImageItem = { id: string; type: 'existing' | 'new'; url: string; file?: File };
-    const [imageItems, setImageItems] = useState<ImageItem[]>([]);
-    const [previewImage, setPreviewImage] = useState<string | null>(null);
-
-    const closeModal = () => {
-        setIsModalOpen(false);
-        setIsEditModalOpen(false);
-        setEditingProductId(null);
-        setImageItems([]);
-        setVideoFile(null);
-        setFormData({
-            name: '', price: '', description: '', category: 'VEGETABLES',
-            region: 'Greater Accra', availableQuantity: 10, minOrderQuantity: 1,
-            qualityGrade: 'Standard', isOrganic: false, harvestDate: new Date().toISOString().split('T')[0]
-        });
-    };
-
+    /* data */
     const [profileData, setProfileData] = useState({
-        farmName: '', farmSize: '', experienceYears: '', district: ''
+        farmName: '', farmType: 'INDIVIDUAL', farmSize: '', farmSizeUnit: 'ACRES',
+        experienceYears: '', primaryProducts: '', region: '', district: '',
+        community: '', pickupLocation: '', phone: '',
     });
     const [isSavingProfile, setIsSavingProfile] = useState(false);
-    const [analytics, setAnalytics] = useState<any>(null);
-    const [wallet, setWallet] = useState<any>(null);
+    const [avatarUploading, setAvatarUploading] = useState(false);
+    const [analytics, setAnalytics]           = useState<any>(null);
+    const [analyticsError, setAnalyticsError] = useState(false);
+    const [wallet, setWallet]                 = useState<any>(null);
+    const [walletError, setWalletError]       = useState(false);
+    const [marketInsights, setMarketInsights] = useState<any>(null);
+    const [marketInsightsLoading, setMarketInsightsLoading] = useState(false);
     const [withdrawAmount, setWithdrawAmount] = useState('');
-    const [momoNumber, setMomoNumber] = useState('');
-    const [isWithdrawing, setIsWithdrawing] = useState(false);
-    const [chatInput, setChatInput] = useState('');
-    const [chatMessages, setChatMessages] = useState([
-        { role: 'assistant', text: 'Hello! I am ASK FARM AI, your AI Agri-Advisor. How can I help optimize your farm yields today?' }
-    ]);
-    const [communityChatInput, setCommunityChatInput] = useState('');
-    const [communityMessages, setCommunityMessages] = useState([
-        { id: 1, sender: 'Kofi (Techiman Co-op)', text: 'Anyone harvesting maize next week? We can pool transport to Accra to save on logistics.', time: '10:30 AM', isMe: false },
-        { id: 2, sender: 'Ama Farms', text: 'Yes, I expect to harvest about 5 MT. Let us coordinate.', time: '10:45 AM', isMe: false }
-    ]);
+    const [momoNumber, setMomoNumber]         = useState('');
+    const [isWithdrawing, setIsWithdrawing]   = useState(false);
 
-    const { user, isAuthenticated } = useAuthStore();
+    /* chat */
+    const {
+        messages: chatMessages,
+        input: chatInput,
+        setInput: setChatInput,
+        isLoading: isChatLoading,
+        sendMessage: sendAdvisoryMessage,
+        resetChat: resetAdvisoryChat,
+    } = useFarmAiChat("Hello! I'm ASK FARM AI — your Agri-Advisor. How can I help optimize your farm today?");
+    const chatEndRef = useRef<HTMLDivElement>(null);
+
+    const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
     const router = useRouter();
 
+    /* ── auth guard ── */
     useEffect(() => {
-        if (!isAuthenticated) {
-            router.push('/login');
-        } else if (user?.role !== 'FARMER') {
-            router.push('/marketplace');
-        } else {
-            fetchMyProducts();
-            if (user) {
-                setProfileData({
-                    farmName: user.farmName || '',
-                    farmSize: user.farmSize?.toString() || '',
-                    experienceYears: user.experienceYears?.toString() || '',
-                    district: user.district || ''
-                });
-                fetchAnalytics();
-                fetchWallet();
-            }
+        if (authLoading) return;
+        if (!isAuthenticated) { router.push('/login'); return; }
+        if (user?.role !== 'FARMER') { router.push('/marketplace'); return; }
+        fetchMyProducts();
+        if (user) {
+            setProfileData({
+                farmName: user.farmName || '',
+                farmType: (user as any).farmType || 'INDIVIDUAL',
+                farmSize: user.farmSize?.toString() || '',
+                farmSizeUnit: (user as any).farmSizeUnit || 'ACRES',
+                experienceYears: user.experienceYears?.toString() || '',
+                primaryProducts: Array.isArray((user as any).primaryProducts)
+                    ? (user as any).primaryProducts.join(', ')
+                    : ((user as any).primaryProducts || ''),
+                region: (user as any).region || '',
+                district: user.district || '',
+                community: (user as any).community || '',
+                pickupLocation: (user as any).pickupLocation || '',
+                phone: (user as any).phone || '',
+            });
+            fetchAnalytics();
+            fetchWallet();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isAuthenticated, user, router]);
+    }, [authLoading, isAuthenticated, user, router]);
+
+    useEffect(() => {
+        if (activeTab === 'INSIGHTS' && !marketInsights && !marketInsightsLoading) fetchMarketInsights();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab]);
+
+    useEffect(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [chatMessages, isChatLoading]);
+
+    /* ── data fetchers ── */
+    const fetchMyProducts = async () => {
+        try {
+            const r = await api.get('/products/mine');
+            setProducts(Array.isArray(r.data) ? r.data : []);
+        } catch { toast.error('Failed to load products'); }
+        finally { setIsLoading(false); }
+    };
 
     const fetchAnalytics = async () => {
         try {
-            const res = await api.get('/users/analytics/farmer');
-            setAnalytics(res.data);
-        } catch (error: any) {
-            console.error('Analytics Error:', error);
-            if (!error.response && error.code === 'ERR_NETWORK') {
-                toast.error("Analytics server unreachable. Check your connection or API URL.");
-            }
+            const r = await api.get('/users/analytics/farmer');
+            setAnalytics(r.data); setAnalyticsError(false);
+        } catch (e: any) {
+            setAnalyticsError(true);
+            if (!e.response && e.code === 'ERR_NETWORK') toast.error('Analytics server unreachable.');
         }
     };
 
     const fetchWallet = async () => {
         try {
-            const res = await api.get('/wallet');
-            setWallet(res.data);
-        } catch (error) {
-            console.error(error);
-        }
+            const r = await api.get('/wallet');
+            setWallet(r.data.wallet ? { ...r.data.wallet, transactions: r.data.transactions } : r.data);
+            setWalletError(false);
+        } catch { setWalletError(true); }
     };
 
-    const handleWithdraw = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsWithdrawing(true);
+    const fetchMarketInsights = async () => {
+        setMarketInsightsLoading(true);
         try {
-            const res = await api.post('/wallet/withdraw', {
-                amount: parseFloat(withdrawAmount),
-                reference: momoNumber,
-                type: 'WITHDRAWAL'
-            });
-            toast.success('Withdrawal requested successfully! Processing via MoMo.');
-            setWallet(res.data.wallet); // Update wallet balance 
-            setWithdrawAmount('');
-        } catch (error: any) {
-            toast.error(error.response?.data?.error || 'Failed to process withdrawal');
-        } finally {
-            setIsWithdrawing(false);
-        }
+            const [mkt, hmp] = await Promise.all([api.get('/insights/market'), api.get('/insights/heatmap')]);
+            setMarketInsights({ market: mkt.data, heatmap: hmp.data });
+        } catch { toast.error('Failed to load market insights'); }
+        finally { setMarketInsightsLoading(false); }
+    };
+
+    /* ── handlers ── */
+    const handleWithdraw = async (e: React.FormEvent) => {
+        e.preventDefault(); setIsWithdrawing(true);
+        try {
+            await api.post('/wallet/withdraw', { amount: parseFloat(withdrawAmount), reference: momoNumber });
+            toast.success('Withdrawal requested. It stays pending until a payout is processed.');
+            await fetchWallet(); setWithdrawAmount('');
+        } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to process withdrawal'); }
+        finally { setIsWithdrawing(false); }
     };
 
     const handleSendChat = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!chatInput.trim()) return;
-
-        const newMsgs = [...chatMessages, { role: 'user', text: chatInput }];
-        setChatMessages(newMsgs);
-        setChatInput('');
-
-        setTimeout(() => {
-            setChatMessages([...newMsgs, { role: 'assistant', text: "Based on current satellite and market data, it looks like local demand for your last harvested crop is rising by 12% this week. I'd advise holding your \"Grade A\" stock for another 4 days for optimal pricing. (ASK FARM AI Mock Analysis)" }]);
-        }, 1200);
+        void sendAdvisoryMessage();
     };
 
-    const handleSendCommunityChat = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (communityChatInput.trim()) {
-            const newMsg = {
-                id: Date.now(),
-                sender: profileData.farmName || 'Me',
-                text: communityChatInput,
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                isMe: true
+    /* honest chat status: reflects real conversation state, not a fake "Online" */
+    const lastChatMessage = chatMessages[chatMessages.length - 1];
+    const chatStatusText = isChatLoading ? 'Thinking...' : lastChatMessage?.isError ? 'Unavailable' : 'Ready';
+    const chatStatusColor = !isChatLoading && lastChatMessage?.isError ? '#ef4444' : '#10b981';
+
+    const handleSaveProfile = async (e: React.FormEvent) => {
+        e.preventDefault(); setIsSavingProfile(true);
+        try {
+            const payload: any = {
+                ...profileData,
+                farmSize: profileData.farmSize ? Number(profileData.farmSize) : undefined,
+                experienceYears: profileData.experienceYears ? Number(profileData.experienceYears) : undefined,
+                primaryProducts: profileData.primaryProducts
+                    ? String(profileData.primaryProducts).split(',').map((v: string) => v.trim()).filter(Boolean)
+                    : [],
             };
-            setCommunityMessages([...communityMessages, newMsg]);
-            setCommunityChatInput('');
-        }
+            await api.put('/users/profile', payload);
+            const me = await api.get('/auth/me');
+            useAuthStore.getState().login(me.data, localStorage.getItem('token') || '');
+            toast.success('Profile updated!');
+        } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to update profile'); }
+        finally { setIsSavingProfile(false); }
     };
 
-    const compressImage = (file: File): Promise<File> => {
-        return new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = (event) => {
-                const img = new Image();
-                img.src = event.target?.result as string;
-                img.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    let width = img.width;
-                    let height = img.height;
-                    const max_size = 1200;
-                    if (width > height) {
-                        if (width > max_size) { height *= max_size / width; width = max_size; }
-                    } else {
-                        if (height > max_size) { width *= max_size / height; height = max_size; }
-                    }
-                    canvas.width = width;
-                    canvas.height = height;
-                    const ctx = canvas.getContext('2d');
-                    ctx?.drawImage(img, 0, 0, width, height);
-                    canvas.toBlob((blob) => {
-                        if (blob) resolve(new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", { type: 'image/jpeg' }));
-                        else resolve(file);
-                    }, 'image/jpeg', 0.8);
-                };
-            };
-        });
+    const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { toast.error('Please select an image file'); return; }
+        if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5 MB'); return; }
+        setAvatarUploading(true);
+        try {
+            const fd = new FormData();
+            fd.append('avatar', file);
+            await api.post('/users/profile/avatar', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            const me = await api.get('/auth/me');
+            useAuthStore.getState().login(me.data, localStorage.getItem('token') || '');
+            toast.success('Profile picture updated!');
+        } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to upload avatar'); }
+        finally { setAvatarUploading(false); e.target.value = ''; }
     };
+
+    const toggleSoldOut = async (id: string, cur: boolean) => {
+        try {
+            const r = await api.put(`/products/${id}`, { isSoldOut: !cur });
+            setProducts(ps => ps.map(p => p.id === id ? { ...p, isSoldOut: r.data.isSoldOut } : p));
+            toast.success(`Marked as ${!cur ? 'Sold Out' : 'Available'}`);
+        } catch { toast.error('Failed to update status'); }
+    };
+
+    const handleDeleteProduct = async (id: string) => {
+        if (!window.confirm('Delete this product?')) return;
+        try {
+            await api.delete(`/products/${id}`);
+            setProducts(ps => ps.filter(p => p.id !== id));
+            toast.success('Product deleted');
+        } catch { toast.error('Failed to delete product'); }
+    };
+
+    /* ── image helpers ── */
+    const getProxiedUrl = (url?: string) => url ? url.replace('https://res.cloudinary.com', '/media') : '';
+
+    const compressImage = (file: File): Promise<File> => new Promise(resolve => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = ev => {
+            const img = new Image(); img.src = ev.target?.result as string;
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                let w = img.width, h = img.height; const max = 1200;
+                if (w > h) { if (w > max) { h *= max / w; w = max; } }
+                else { if (h > max) { w *= max / h; h = max; } }
+                canvas.width = w; canvas.height = h;
+                canvas.getContext('2d')?.drawImage(img, 0, 0, w, h);
+                canvas.toBlob(b => {
+                    if (b) resolve(new File([b], file.name.replace(/\.[^/.]+$/, '') + '.jpg', { type: 'image/jpeg' }));
+                    else resolve(file);
+                }, 'image/jpeg', 0.8);
+            };
+        };
+    });
 
     const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files) {
-            const files = Array.from(e.target.files);
-            const remaining = 10 - imageItems.length;
-            if (remaining <= 0) { toast.error("Max 10 images reached"); return; }
-
-            const filesToProcess = files.slice(0, remaining);
-            if (files.length > remaining) toast.error(`Only ${remaining} more images allowed.`);
-
-            for (const file of filesToProcess) {
-                const compressed = await compressImage(file);
-                setImageItems(prev => [...prev, {
-                    id: Math.random().toString(36).substr(2, 9),
-                    type: 'new',
-                    url: URL.createObjectURL(compressed),
-                    file: compressed
-                }]);
-            }
+        if (!e.target.files) return;
+        const files = Array.from(e.target.files);
+        const remaining = 10 - imageItems.length;
+        if (remaining <= 0) { toast.error('Max 10 images'); return; }
+        const toProcess = files.slice(0, remaining);
+        if (files.length > remaining) toast.error(`Only ${remaining} more images allowed.`);
+        for (const f of toProcess) {
+            const c = await compressImage(f);
+            setImageItems(prev => [...prev, { id: Math.random().toString(36).substr(2, 9), type: 'new', url: URL.createObjectURL(c), file: c }]);
         }
     };
 
-    const moveImage = (index: number, direction: 'up' | 'down') => {
-        const newIndex = direction === 'up' ? index - 1 : index + 1;
-        if (newIndex < 0 || newIndex >= imageItems.length) return;
-        const items = [...imageItems];
-        [items[index], items[newIndex]] = [items[newIndex], items[index]];
-        setImageItems(items);
+    const moveImage = (i: number, dir: 'up' | 'down') => {
+        const ni = dir === 'up' ? i - 1 : i + 1;
+        if (ni < 0 || ni >= imageItems.length) return;
+        const a = [...imageItems]; [a[i], a[ni]] = [a[ni], a[i]]; setImageItems(a);
     };
 
-    const setPrimaryImage = (index: number) => {
-        const items = [...imageItems];
-        const [target] = items.splice(index, 1);
-        items.unshift(target);
-        setImageItems(items);
+    const setPrimaryImage = (i: number) => {
+        const a = [...imageItems]; const [t] = a.splice(i, 1); a.unshift(t); setImageItems(a);
     };
 
-    const removeImage = (id: string) => setImageItems(imageItems.filter(i => i.id !== id));
+    const closeModal = () => {
+        setIsModalOpen(false); setIsEditModalOpen(false); setEditingProductId(null);
+        setImageItems([]); setVideoFile(null);
+        setFormData({ name: '', price: '', description: '', category: 'VEGETABLES', region: 'Greater Accra', availableQuantity: 10, minOrderQuantity: 1, qualityGrade: 'Standard', isOrganic: false, harvestDate: new Date().toISOString().split('T')[0] });
+    };
 
-    const fetchMyProducts = async () => {
-        try {
-            const response = await api.get('/products');
-            setProducts(response.data.filter((p: any) => p.farmerId === user?.id));
-        } catch {
-            toast.error('Failed to load products');
-        } finally {
-            setIsLoading(false);
-        }
+    const handleEditClick = (p: any) => {
+        setEditingProductId(p.id);
+        setImageItems((p.imageUrls || []).map((u: string) => ({ id: u, type: 'existing' as const, url: u })));
+        setFormData({ name: p.name, price: p.price.toString(), description: p.description || '', category: p.category, region: p.region, availableQuantity: p.availableQuantity, minOrderQuantity: p.minOrderQuantity, qualityGrade: p.qualityGrade, isOrganic: p.isOrganic, harvestDate: new Date(p.harvestDate).toISOString().split('T')[0] });
+        setIsEditModalOpen(true);
     };
 
     const handleCreateProduct = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (imageItems.length === 0) {
-            toast.error("At least one image is required!");
-            return;
-        }
-
+        if (imageItems.length === 0) { toast.error('At least one image is required'); return; }
+        if (formData.minOrderQuantity > formData.availableQuantity) { toast.error('Minimum order cannot exceed available quantity'); return; }
+        if (!formData.price || parseFloat(formData.price) <= 0) { toast.error('Price must be greater than 0'); return; }
         setIsSubmitting(true);
         try {
-            const submitData = new FormData();
-            submitData.append('name', formData.name);
-            submitData.append('price', formData.price.toString());
-            submitData.append('description', formData.description);
-            submitData.append('category', formData.category);
-            submitData.append('region', formData.region);
-            submitData.append('availableQuantity', formData.availableQuantity.toString());
-            submitData.append('minOrderQuantity', formData.minOrderQuantity.toString());
-            submitData.append('qualityGrade', formData.qualityGrade);
-            submitData.append('isOrganic', formData.isOrganic.toString());
-            submitData.append('harvestDate', formData.harvestDate);
-
-            imageItems.forEach(item => {
-                if (item.file) submitData.append('images', item.file);
-            });
-            if (videoFile) submitData.append('video', videoFile);
-
-            const response = await api.post('/products', submitData, {
-                headers: { 'Content-Type': 'multipart/form-data' }
-            });
-
-            setProducts([...products, response.data]);
-            toast.success('Product added successfully!');
-            closeModal();
-        } catch (error: any) {
-            toast.error(error.response?.data?.error || 'Failed to create product');
-        } finally {
-            setIsSubmitting(false);
-        }
-    };
-
-    const handleEditClick = (product: any) => {
-        setEditingProductId(product.id);
-        const existing: ImageItem[] = (product.imageUrls || []).map((url: string) => ({
-            id: url,
-            type: 'existing',
-            url: url
-        }));
-        setImageItems(existing);
-        setFormData({
-            name: product.name,
-            price: product.price.toString(),
-            description: product.description || '',
-            category: product.category,
-            region: product.region,
-            availableQuantity: product.availableQuantity,
-            minOrderQuantity: product.minOrderQuantity,
-            qualityGrade: product.qualityGrade,
-            isOrganic: product.isOrganic,
-            harvestDate: new Date(product.harvestDate).toISOString().split('T')[0]
-        });
-        setIsEditModalOpen(true);
+            const fd = new FormData();
+            Object.entries(formData).forEach(([k, v]) => fd.append(k, v.toString()));
+            imageItems.forEach(item => { if (item.file) fd.append('images', item.file); });
+            if (videoFile) fd.append('video', videoFile);
+            const r = await api.post('/products', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            setProducts(ps => [...ps, r.data]);
+            toast.success('Product listed!'); closeModal();
+        } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to create product'); }
+        finally { setIsSubmitting(false); }
     };
 
     const handleUpdateProduct = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (imageItems.length === 0) {
-            toast.error("Product must have at least one image!");
-            return;
-        }
+        if (imageItems.length === 0) { toast.error('Product must have at least one image'); return; }
+        if (formData.minOrderQuantity > formData.availableQuantity) { toast.error('Minimum order cannot exceed available quantity'); return; }
+        if (!formData.price || parseFloat(formData.price) <= 0) { toast.error('Price must be greater than 0'); return; }
         setIsSubmitting(true);
         try {
-            const submitData = new FormData();
-            submitData.append('name', formData.name);
-            submitData.append('price', formData.price.toString());
-            submitData.append('description', formData.description);
-            submitData.append('category', formData.category);
-            submitData.append('region', formData.region);
-            submitData.append('availableQuantity', formData.availableQuantity.toString());
-            submitData.append('minOrderQuantity', formData.minOrderQuantity.toString());
-            submitData.append('qualityGrade', formData.qualityGrade);
-            submitData.append('isOrganic', formData.isOrganic.toString());
-            submitData.append('harvestDate', formData.harvestDate);
-
-            const existingUrls = imageItems.filter(i => i.type === 'existing').map(i => i.url);
-            submitData.append('imageOrder', JSON.stringify(existingUrls));
-
-            imageItems.forEach(item => {
-                if (item.type === 'new' && item.file) {
-                    submitData.append('images', item.file);
-                }
-            });
-
-            if (videoFile) submitData.append('video', videoFile);
-
-            const response = await api.put(`/products/${editingProductId}`, submitData, {
-                headers: { 'Content-Type': 'multipart/form-data' }
-            });
-
-            setProducts(products.map(p => p.id === editingProductId ? response.data : p));
-            toast.success('Product updated successfully!');
-            closeModal();
-        } catch (error: any) {
-            toast.error(error.response?.data?.error || 'Failed to update product');
-        } finally {
-            setIsSubmitting(false);
-        }
+            const fd = new FormData();
+            Object.entries(formData).forEach(([k, v]) => fd.append(k, v.toString()));
+            const existing = imageItems.filter(i => i.type === 'existing').map(i => i.url);
+            fd.append('imageOrder', JSON.stringify(existing));
+            imageItems.forEach(item => { if (item.type === 'new' && item.file) fd.append('images', item.file); });
+            if (videoFile) fd.append('video', videoFile);
+            const r = await api.put(`/products/${editingProductId}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            setProducts(ps => ps.map(p => p.id === editingProductId ? r.data : p));
+            toast.success('Product updated!'); closeModal();
+        } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to update product'); }
+        finally { setIsSubmitting(false); }
     };
 
-    const handleDeleteProduct = async (id: string) => {
-        if (!window.confirm("Are you sure you want to delete this product?")) return;
-        try {
-            await api.delete(`/products/${id}`);
-            setProducts(products.filter(p => p.id !== id));
-            toast.success("Product deleted successfully");
-        } catch {
-            toast.error("Failed to delete product");
-        }
-    };
+    if (isLoading || authLoading) return (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
+            <Leaf size={32} color="var(--primary-color)" className="animate-pulse" />
+            <span style={{ color: 'var(--text-muted)' }}>Loading your portal...</span>
+        </div>
+    );
 
-    const handleSaveProfile = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setIsSavingProfile(true);
-        try {
-            const res = await api.put('/users/profile', profileData);
-            toast.success("Farm Profile updated successfully!");
-            useAuthStore.getState().login(res.data, localStorage.getItem('token') || '');
-        } catch (error: any) {
-            toast.error(error.response?.data?.error || 'Failed to update profile');
-        } finally {
-            setIsSavingProfile(false);
-        }
-    };
-
-    const toggleSoldOut = async (productId: string, currentStatus: boolean) => {
-        try {
-            const res = await api.put(`/products/${productId}`, { isSoldOut: !currentStatus });
-            setProducts(products.map(p => p.id === productId ? { ...p, isSoldOut: res.data.isSoldOut } : p));
-            toast.success(`Marked as ${!currentStatus ? 'Sold Out' : 'Available'}`);
-        } catch {
-            toast.error('Failed to update stock status');
-        }
-    };
-
-    if (isLoading) {
-        return (
-            <div className="d-flex justify-center p-24">
-                <Leaf className="logo-icon animate-pulse" size={40} color="var(--primary-color)" />
-            </div>
-        );
-    }
-
+    /* ════════════════════════════════════════════════════════════════════
+       RENDER
+    ════════════════════════════════════════════════════════════════════ */
     return (
-        <div className="mx-auto w-full max-w-7xl px-8 py-8 animate-fade-in" style={{ padding: '2rem clamp(2rem, 5vw, 6rem)' }}>
+        <div style={{ display: 'flex', minHeight: 'calc(100vh - 80px)' }}>
             <Toaster position="top-right" toastOptions={{ style: { background: '#1e2522', color: '#fff' } }} />
 
-            <div className="d-flex justify-between items-start mb-12 flex-wrap gap-4">
-                <div>
-                    <h1 className="heading-2 d-flex items-center gap-3">
-                        Farmer Dashboard
-                        {user?.isVerified && <span className="px-2 py-1 bg-green-10 text-primary rounded-full text-[10px] font-bold border border-green-30 align-middle">KYC VERIFIED</span>}
-                    </h1>
-                    <p className="text-muted mt-2">Manage your premium inventory and track your sales analytics.</p>
-                </div>
-                <button className="btn-primary d-flex gap-2" onClick={() => setIsModalOpen(true)}>
-                    <Plus size={20} />
-                    <span>Upload V2 Listing</span>
-                </button>
-            </div>
-
-            {/* FARMER ANALYTICS WIDGETS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
-                <div className="glass-card p-6" style={{ background: 'linear-gradient(145deg, rgba(16,185,129,0.05), rgba(16,185,129,0.01))' }}>
-                    <p className="text-xs text-muted uppercase font-bold mb-2">Total Revenue</p>
-                    <p className="text-3xl font-extrabold text-main leading-none">{analytics?.totalRevenue ? `GHS ${(analytics.totalRevenue).toLocaleString()}` : 'GHS 0'}</p>
-                </div>
-                <div className="glass-card p-6">
-                    <p className="text-xs text-muted uppercase font-bold mb-2">Completed Orders</p>
-                    <p className="text-3xl font-extrabold text-main leading-none">{analytics?.completedOrders || 0}</p>
-                </div>
-                <div className="glass-card p-6">
-                    <p className="text-xs text-muted uppercase font-bold mb-2">Active Orders</p>
-                    <p className="text-3xl font-extrabold text-main leading-none">{analytics?.activeOrders || 0}</p>
-                </div>
-                <div className="glass-card p-6">
-                    <p className="text-xs text-muted uppercase font-bold mb-2">Pending Orders</p>
-                    <p className="text-3xl font-extrabold text-amber-500 leading-none">{analytics?.pendingOrders || 0}</p>
-                </div>
-            </div>
-
-            <nav className="hide-scrollbar d-flex gap-4 mb-8 border-b border-white-10 pb-4 overflow-x-auto whitespace-nowrap">
-                {[
-                    { id: 'INVENTORY', label: 'Inventory Management' },
-                    { id: 'PROFILE', label: 'Farm Profile & Settings' },
-                    { id: 'ANALYTICS', label: 'Sales Analytics' },
-                    { id: 'FINANCE', label: 'Wallet & Finance' },
-                    { id: 'ADVISORY', label: 'Weather & AI Advisory' },
-                    { id: 'INSIGHTS', label: 'Market Insights' },
-                    { id: 'COMMUNITY', label: 'Community Hub' }
-                ].map(tab => (
-                    <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`bg-transparent border-none cursor-pointer text-lg font-medium transition-all ${activeTab === tab.id ? 'text-primary font-bold' : 'text-muted hover:text-white'}`}
-                    >
-                        {tab.label}
-                    </button>
-                ))}
-            </nav>
-
-            {activeTab === 'PROFILE' && (
-                <div className="glass-card p-8 max-w-3xl animate-fade-in">
-                    <h3 className="heading-2 text-2xl mb-6 d-flex items-center gap-3">
-                        Farm Profile Verification Settings
-                    </h3>
-                    <form onSubmit={handleSaveProfile} className="d-flex flex-col gap-6">
-                        <div className="d-flex flex-col gap-2">
-                            <label htmlFor="farm-name" className="text-sm font-medium">Registered Farm / Cooperative Name</label>
-                            <input 
-                                id="farm-name"
-                                type="text" 
-                                className="input-field" 
-                                value={profileData.farmName} 
-                                onChange={e => setProfileData({ ...profileData, farmName: e.target.value })} 
-                                placeholder="e.g. Abena Farms Ltd"
-                                title="Farm Name"
-                            />
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="d-flex flex-col gap-2">
-                                <label htmlFor="farm-size" className="text-sm font-medium">Farm Size (Acres)</label>
-                                <input 
-                                    id="farm-size"
-                                    type="number" 
-                                    className="input-field" 
-                                    value={profileData.farmSize} 
-                                    onChange={e => setProfileData({ ...profileData, farmSize: e.target.value })} 
-                                    placeholder="e.g. 50"
-                                    title="Farm Size in Acres"
-                                />
-                            </div>
-                            <div className="d-flex flex-col gap-2">
-                                <label htmlFor="experience" className="text-sm font-medium">Years of Experience</label>
-                                <input 
-                                    id="experience"
-                                    type="number" 
-                                    className="input-field" 
-                                    value={profileData.experienceYears} 
-                                    onChange={e => setProfileData({ ...profileData, experienceYears: e.target.value })} 
-                                    placeholder="e.g. 10"
-                                    title="Years of Experience"
-                                />
-                            </div>
-                        </div>
-                        <div className="d-flex flex-col gap-2">
-                            <label htmlFor="district" className="text-sm font-medium">Operating District / City</label>
-                            <input 
-                                id="district"
-                                type="text" 
-                                className="input-field" 
-                                value={profileData.district} 
-                                onChange={e => setProfileData({ ...profileData, district: e.target.value })} 
-                                placeholder="e.g. Techiman North"
-                                title="Operating District"
-                            />
-                        </div>
-                        <button type="submit" className="btn-primary self-start px-8 py-3" disabled={isSavingProfile}>
-                            {isSavingProfile ? 'Saving...' : 'Save Public Profile'}
-                        </button>
-                    </form>
-                </div>
-            )}
-
-            {activeTab === 'INVENTORY' && (
-                <div className="glass-card p-8 animate-fade-in">
-                    <h3 className="heading-2 text-2xl mb-6 d-flex items-center gap-3">
-                        <Package size={24} color="var(--primary-color)" />
-                        Your Products
-                    </h3>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left min-w-[600px] border-collapse">
-                            <thead>
-                                <tr className="border-b border-white-10 text-muted">
-                                    <th className="p-4 font-medium">Commodity</th>
-                                    <th className="p-4 font-medium">Price/MT</th>
-                                    <th className="p-4 font-medium">Grade/Harvest</th>
-                                    <th className="p-4 font-medium">Region</th>
-                                    <th className="p-4 font-medium">Avail Qty</th>
-                                    <th className="p-4 font-medium text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {products.map(product => (
-                                    <tr key={product.id} className="border-b border-white-5 hover:bg-white-5 transition-all">
-                                        <td className="p-4 font-medium">
-                                            {product.name}
-                                            {product.isOrganic && <span className="ml-2 px-2 py-1 bg-green-500 text-white rounded text-[10px] font-bold">ORGANIC</span>}
-                                            {product.isSoldOut && <span className="ml-2 px-2 py-1 bg-red-500 text-white rounded text-[10px] font-bold">SOLD OUT</span>}
-                                        </td>
-                                        <td className="p-4 text-primary font-bold">GHS {product.price.toLocaleString()}</td>
-                                        <td className="p-4">
-                                            <div className="text-sm text-main font-medium">{product.qualityGrade || 'Standard'}</div>
-                                            <div className="text-xs text-muted">{new Date(product.harvestDate).toLocaleDateString()}</div>
-                                        </td>
-                                        <td className="p-4 text-muted">{product.region}</td>
-                                        <td className="p-4 text-main">{product.availableQuantity} MT</td>
-                                        <td className="p-4 text-right">
-                                            <div className="d-flex gap-3 justify-end items-center">
-                                                <button 
-                                                    onClick={() => toggleSoldOut(product.id, product.isSoldOut)} 
-                                                    className="text-xs bg-transparent border border-white-20 px-2 py-1 rounded cursor-pointer text-muted hover:text-white"
-                                                    title={product.isSoldOut ? 'Mark Available' : 'Mark Sold Out'}
-                                                >
-                                                    {product.isSoldOut ? 'Mark Available' : 'Mark Sold Out'}
-                                                </button>
-                                                <button onClick={() => handleEditClick(product)} className="bg-transparent border-none cursor-pointer text-muted hover:text-primary" title="Edit Product">
-                                                    <Edit size={18} />
-                                                </button>
-                                                <button onClick={() => handleDeleteProduct(product.id)} className="bg-transparent border-none cursor-pointer text-red-500" title="Delete Product">
-                                                    <Trash2 size={18} />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                                {products.length === 0 && (
-                                    <tr>
-                                        <td colSpan={6} className="p-12 text-center text-muted">
-                                            You haven't listed any products yet.
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
-
-            {activeTab === 'ANALYTICS' && analytics && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-fade-in">
-                    <div className="glass-card p-8 h-[400px] d-flex flex-col">
-                        <h3 className="heading-2 text-xl mb-6">30-Day Revenue Trend</h3>
-                        <div className="flex-1 min-h-0">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={analytics.revenueTrend} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                                    <defs>
-                                        <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                                            <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                                        </linearGradient>
-                                    </defs>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                                    <XAxis
-                                        dataKey="date"
-                                        stroke="var(--text-muted)"
-                                        fontSize={12}
-                                        tickLine={false}
-                                        axisLine={false}
-                                        tickFormatter={(val) => {
-                                            const d = new Date(val);
-                                            return `${d.getMonth() + 1}/${d.getDate()}`;
-                                        }}
-                                    />
-                                    <YAxis
-                                        stroke="var(--text-muted)"
-                                        fontSize={12}
-                                        tickLine={false}
-                                        axisLine={false}
-                                        tickFormatter={(val) => `GH₵${val}`}
-                                    />
-                                    <Tooltip
-                                        contentStyle={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: '8px' }}
-                                        itemStyle={{ color: '#fff' }}
-                                        formatter={(value: any) => [`GH₵${parseFloat(value).toFixed(2)}`, 'Revenue']}
-                                    />
-                                    <Area type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorRev)" />
-                                </AreaChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
-
-                    <div className="glass-card p-8 h-[400px] d-flex flex-col">
-                        <h3 className="heading-2 text-xl mb-6">Top Buying Regions</h3>
-                        <div className="flex-1 min-h-0 d-flex items-center justify-center">
-                            {analytics.topRegions && analytics.topRegions.length > 0 ? (
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <RechartsPieChart>
-                                        <Pie
-                                            data={analytics.topRegions}
-                                            cx="50%"
-                                            cy="50%"
-                                            innerRadius={80}
-                                            outerRadius={120}
-                                            paddingAngle={5}
-                                            dataKey="value"
-                                            label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
-                                        >
-                                            {analytics.topRegions.map((entry: any, index: number) => (
-                                                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                                            ))}
-                                        </Pie>
-                                        <Tooltip
-                                            contentStyle={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: '8px' }}
-                                            itemStyle={{ color: '#fff' }}
-                                            formatter={(value: any) => [`${value} Orders`, 'Volume']}
-                                        />
-                                    </RechartsPieChart>
-                                </ResponsiveContainer>
-                            ) : (
-                                <div className="text-muted text-center">No regional transaction data available yet.</div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {activeTab === 'FINANCE' && wallet && (
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-8 animate-fade-in">
-                    <div className="d-flex flex-col gap-6">
-                        <div className="glass-card p-8" style={{ background: 'linear-gradient(135deg, rgba(16,185,129,0.1) 0%, rgba(16,185,129,0.02) 100%)' }}>
-                            <div className="d-flex items-center gap-3 mb-6">
-                                <Wallet color="var(--primary-color)" size={24} />
-                                <h3 className="heading-2 text-xl m-0">Available Balance</h3>
-                            </div>
-                            <h1 className="text-5xl font-extrabold text-main mb-2">
-                                GH₵ {wallet.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                            </h1>
-                            <p className="text-muted text-sm">
-                                Pending Escrow: GH₵ {wallet.escrowBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                            </p>
-                        </div>
-
-                        <div className="glass-card p-8">
-                            <h3 className="heading-2 text-lg mb-4">Withdraw to MTN MoMo</h3>
-                            <form onSubmit={handleWithdraw} className="d-flex flex-col gap-4">
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="momo-number" className="text-sm">Phone Number (MTN)</label>
-                                    <input 
-                                        id="momo-number"
-                                        type="text" 
-                                        className="input-field" 
-                                        placeholder="024 123 4567" 
-                                        value={momoNumber} 
-                                        onChange={e => setMomoNumber(e.target.value)} 
-                                        required 
-                                        title="MTN MoMo Number"
-                                    />
-                                </div>
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="withdraw-amount" className="text-sm">Amount (GH₵)</label>
-                                    <input 
-                                        id="withdraw-amount"
-                                        type="number" 
-                                        className="input-field" 
-                                        placeholder="Enter amount..." 
-                                        value={withdrawAmount} 
-                                        onChange={e => setWithdrawAmount(e.target.value)} 
-                                        max={wallet.balance} 
-                                        required 
-                                        title="Withdrawal Amount"
-                                    />
-                                </div>
-                                <button type="submit" className="btn-primary w-full" disabled={isWithdrawing || !withdrawAmount || parseFloat(withdrawAmount) > wallet.balance}>
-                                    {isWithdrawing ? 'Processing...' : 'Withdraw Funds'}
-                                </button>
-                            </form>
-                        </div>
-
-                        <div className="glass-card p-8">
-                            <h3 className="heading-2 text-lg mb-4">Financial Services</h3>
-                            <div className="d-flex flex-col gap-4">
-                                <button className="btn-outline d-flex items-center justify-center gap-2 py-3" onClick={() => toast.success('Loan application submitted for review.')} title="Apply for Agri-Loan">
-                                    <Landmark size={18} /> Apply for Agri-Loan
-                                </button>
-                                <button className="btn-outline d-flex items-center justify-center gap-2 py-3" style={{ borderColor: 'rgba(16, 185, 129, 0.3)', color: '#10b981' }} onClick={() => toast.success('Insurance enrollment request sent.')} title="Enroll in Crop Insurance">
-                                    <ShieldCheck size={18} /> Enroll in Crop Insurance
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="glass-card p-8">
-                        <h3 className="heading-2 text-xl mb-6">Transaction History</h3>
-                        <div className="d-flex flex-col gap-4">
-                            {wallet.transactions && wallet.transactions.length > 0 ? (
-                                wallet.transactions.map((tx: any) => (
-                                    <div key={tx.id} className="d-flex justify-between items-center p-4 border border-white-5 rounded-lg bg-black-20">
-                                        <div className="d-flex items-center gap-4">
-                                            <div className={`w-10 h-10 rounded-full d-flex items-center justify-center ${tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE' ? 'bg-green-10' : 'bg-red-10'}`}>
-                                                {tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE' ? <ArrowDownRight color="#10b981" /> : <ArrowUpRight color="#ef4444" />}
-                                            </div>
-                                            <div>
-                                                <p className="font-bold text-main mb-1">{tx.description || tx.type.replace('_', ' ')}</p>
-                                                <p className="text-[10px] text-muted" suppressHydrationWarning>
-                                                    {new Date(tx.createdAt).toLocaleDateString()} • {tx.status}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <p className={`font-bold ${tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE' ? 'text-primary' : 'text-main'}`}>
-                                                {tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE' ? '+' : '-'} GH₵ {tx.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                                            </p>
-                                        </div>
-                                    </div>
-                                ))
-                            ) : (
-                                <div className="p-12 text-center text-muted">
-                                    No transactions recorded yet.
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {activeTab === 'ADVISORY' && (
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-8 animate-fade-in">
-                    {/* WEATHER PANEL */}
-                    <div className="d-flex flex-col gap-6">
-                        <div className="glass-card p-8" style={{ background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(59, 130, 246, 0.02) 100%)' }}>
-                            <div className="d-flex items-center justify-between mb-6">
-                                <div className="d-flex items-center gap-3">
-                                    <CloudRain color="#3b82f6" size={24} />
-                                    <h3 className="heading-2 text-xl m-0">Local Weather</h3>
-                                </div>
-                                <span className="text-sm text-muted">{profileData.district || 'Your District'}</span>
-                            </div>
-
-                            <div className="d-flex items-center gap-6 mb-8">
-                                <Sun color="#f59e0b" size={48} />
-                                <div>
-                                    <h1 className="text-5xl font-extrabold text-main leading-none">32°C</h1>
-                                    <p className="text-amber-500 font-bold">Sunny & Dry</p>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4 border-t border-white-5 pt-6">
-                                <div className="d-flex items-center gap-2">
-                                    <CloudRain size={16} color="#3b82f6" />
-                                    <span className="text-sm text-muted">0% Rain</span>
-                                </div>
-                                <div className="d-flex items-center gap-2">
-                                    <Wind size={16} color="#a8a29e" />
-                                    <span className="text-sm text-muted">12 km/h</span>
-                                </div>
-                                <div className="d-flex items-center gap-2">
-                                    <Thermometer size={16} color="#ef4444" />
-                                    <span className="text-sm text-muted">High: 34°C</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="glass-card p-6 border-l-4 border-red-500 bg-red-500/5">
-                            <div className="d-flex items-center gap-2 mb-2 text-red-500 font-bold">
-                                <AlertTriangle size={18} /> Extreme Heat Alert
-                            </div>
-                            <p className="text-sm text-muted leading-relaxed">
-                                Extended dry spell expected over the next 5 days. Consider increasing irrigation frequency for vulnerable crops.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* ASK FARM AI CHAT */}
-                    <div className="glass-card d-flex flex-col h-[600px] overflow-hidden">
-                        <div className="p-6 border-b border-white-5 d-flex items-center gap-3 bg-black-20">
-                            <div className="w-10 h-10 rounded-full d-flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--primary-color), #0ea5e9)' }}>
-                                <Bot color="#fff" size={20} />
+            {/* ── LEFT SIDEBAR ── */}
+            <>
+                {/* Mobile overlay */}
+                {sidebarOpen && (
+                    <div
+                        onClick={() => setSidebarOpen(false)}
+                        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 998, backdropFilter: 'blur(4px)' }}
+                    />
+                )}
+                <aside style={{
+                    width: 220,
+                    flexShrink: 0,
+                    background: 'rgba(15,20,18,0.95)',
+                    borderRight: '1px solid rgba(255,255,255,0.06)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    padding: '2rem 0',
+                    position: 'sticky',
+                    top: 80,
+                    height: 'calc(100vh - 80px)',
+                    overflowY: 'auto',
+                    zIndex: 10,
+                }}>
+                    {/* Farm identity */}
+                    <div style={{ padding: '0 1.25rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
+                            <div style={{ width: 40, height: 40, borderRadius: '12px', overflow: 'hidden', flexShrink: 0, background: 'linear-gradient(135deg,#10b981,#059669)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.1rem', color: '#fff' }}>
+                                {user?.avatarUrl
+                                    ? <img src={user.avatarUrl} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    : (user?.name?.charAt(0).toUpperCase() || 'F')
+                                }
                             </div>
                             <div>
-                                <h3 className="heading-2 text-lg m-0">ASK FARM AI Advisory</h3>
-                                <p className="text-[10px] text-primary font-bold">● Online & Ready</p>
+                                <p style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-main)', margin: 0, lineHeight: 1.3 }}>{profileData.farmName || user?.name || 'My Farm'}</p>
+                                <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)', margin: 0 }}>
+                                    {user?.isVerified
+                                        ? <span style={{ color: '#10b981' }}>✓ KYC Verified</span>
+                                        : <span style={{ color: '#f59e0b' }}>⏳ Pending KYC</span>}
+                                </p>
                             </div>
                         </div>
+                    </div>
 
-                        <div className="flex-1 p-6 overflow-y-auto d-flex flex-col gap-4">
-                            {chatMessages.map((msg, index) => (
-                                <div key={index} className={`d-flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                    <div className={`max-w-[80%] p-4 rounded-xl text-sm leading-relaxed ${msg.role === 'user' ? 'bg-primary text-white rounded-br-none' : 'bg-white-5 text-main rounded-bl-none'}`}>
-                                        {msg.text}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="p-6 border-top border-white-5 bg-black-20">
-                            <form onSubmit={handleSendChat} className="d-flex gap-2">
-                                <input
-                                    id="ai-chat-input"
-                                    type="text"
-                                    className="input-field flex-1 rounded-full px-6"
-                                    placeholder="Ask about crop health, market prices..."
-                                    value={chatInput}
-                                    onChange={e => setChatInput(e.target.value)}
-                                    title="AI Chat Input"
-                                />
-                                <button type="submit" disabled={!chatInput.trim()} className={`w-12 h-12 rounded-full border-none d-flex items-center justify-center transition-all ${chatInput.trim() ? 'bg-primary cursor-pointer text-white' : 'bg-white-10 cursor-not-allowed text-white'}`} title="Send Message">
-                                    <Send size={18} className="ml-1" />
+                    {/* Nav items */}
+                    <nav style={{ padding: '1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: 1 }}>
+                        {NAV_TABS.map(tab => {
+                            const Icon = tab.icon;
+                            const active = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    onClick={() => { setActiveTab(tab.id); setSidebarOpen(false); }}
+                                    style={{
+                                        display: 'flex', alignItems: 'center', gap: '0.65rem',
+                                        padding: '0.6rem 0.75rem', borderRadius: '10px', border: 'none',
+                                        cursor: 'pointer', fontSize: '0.875rem', fontWeight: active ? 700 : 500,
+                                        background: active ? 'rgba(16,185,129,0.12)' : 'transparent',
+                                        color: active ? 'var(--primary-color)' : 'var(--text-muted)',
+                                        transition: 'all 0.15s',
+                                        textAlign: 'left', width: '100%',
+                                    }}
+                                >
+                                    <Icon size={16} />
+                                    {tab.label}
+                                    {active && <ChevronRight size={12} style={{ marginLeft: 'auto' }} />}
                                 </button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            )}
+                            );
+                        })}
+                    </nav>
 
-            {activeTab === 'INSIGHTS' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 animate-fade-in">
-                    <div className="glass-card p-8 d-flex flex-col gap-6">
-                        <h3 className="heading-2 text-xl d-flex items-center gap-3 m-0">
-                            <TrendingUp color="var(--primary-color)" size={24} /> 30-Day Price Trends (National)
-                        </h3>
-                        <div className="p-6 bg-black-20 rounded-xl">
-                            <div className="d-flex justify-between items-center mb-4 pb-4 border-b border-white-5">
-                                <div>
-                                    <h4 className="font-bold text-main mb-1">Maize (White)</h4>
-                                    <p className="text-xs text-primary">+ 4.2% this month</p>
-                                </div>
-                                <div className="text-right">
-                                    <p className="font-extrabold text-lg text-main">GHS 2,400 / MT</p>
-                                </div>
-                            </div>
-                            <div className="d-flex justify-between items-center mb-4 pb-4 border-b border-white-5">
-                                <div>
-                                    <h4 className="font-bold text-main mb-1">Tomatoes</h4>
-                                    <p className="text-xs text-red-500">- 2.1% this month</p>
-                                </div>
-                                <div className="text-right">
-                                    <p className="font-extrabold text-lg text-main">GHS 1,850 / MT</p>
-                                </div>
-                            </div>
-                            <div className="d-flex justify-between items-center">
-                                <div>
-                                    <h4 className="font-bold text-main mb-1">Cassava</h4>
-                                    <p className="text-xs text-primary">+ 1.5% this month</p>
-                                </div>
-                                <div className="text-right">
-                                    <p className="font-extrabold text-lg text-main">GHS 900 / MT</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="glass-card p-8 d-flex flex-col gap-6">
-                        <h3 className="heading-2 text-xl d-flex items-center gap-3 m-0">
-                            <MapPin color="#3b82f6" size={24} /> Regional Shortage Alerts
-                        </h3>
-                        <div className="d-flex flex-col gap-4">
-                            <div className="p-4 rounded-lg bg-blue-500/10 border-l-4 border-blue-500">
-                                <h4 className="font-bold text-blue-500 mb-1">Greater Accra</h4>
-                                <p className="text-sm text-muted">High demand for <strong>Plantains</strong> reported due to recent supply chain disruptions. Expected premium markup: ~15%.</p>
-                            </div>
-                            <div className="p-4 rounded-lg bg-orange-500/10 border-l-4 border-orange-500">
-                                <h4 className="font-bold text-orange-500 mb-1">Ashanti Region</h4>
-                                <p className="text-sm text-muted">Moderate shortage of <strong>Onions</strong>. Cooperative purchasing is occurring at slightly elevated rates.</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {activeTab === 'COMMUNITY' && (
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_3fr] gap-8 animate-fade-in min-h-[600px]">
-                    <div className="glass-card p-6 d-flex flex-col gap-4">
-                        <h3 className="heading-2 text-lg m-0 d-flex items-center gap-2">
-                            <Users size={20} color="var(--primary-color)" /> Hubs
-                        </h3>
-                        <button className="bg-primary/10 border border-primary text-left p-4 rounded-lg text-main cursor-pointer" title="Switch to Regional Cooperative Hub">
-                            <div className="font-bold">Regional Cooperative</div>
-                            <div className="text-[10px] text-primary">{profileData.district || 'General'} Area</div>
-                        </button>
-                        <button className="bg-transparent border border-white-5 text-left p-4 rounded-lg text-muted cursor-pointer hover:bg-white-5" title="Switch to Announcements Hub">
-                            <div className="font-bold">Platform Announcements</div>
-                            <div className="text-[10px]">FarmLink Admin</div>
+                    {/* Quick action */}
+                    <div style={{ padding: '0 0.75rem' }}>
+                        <button
+                            className="btn-primary"
+                            style={{ width: '100%', gap: '0.5rem', fontSize: '0.85rem', padding: '0.65rem' }}
+                            onClick={() => setIsModalOpen(true)}
+                        >
+                            <Plus size={16} /> New Listing
                         </button>
                     </div>
+                </aside>
+            </>
 
-                    <div className="glass-card d-flex flex-col h-full overflow-hidden">
-                        <div className="p-6 border-b border-white-5 bg-black-20">
-                            <h3 className="heading-2 text-xl m-0">Regional Cooperative Chat</h3>
-                            <p className="text-muted text-sm">Discuss pricing, coordinate transport, and share localized knowledge.</p>
+            {/* ── MAIN CONTENT ── */}
+            <main style={{ flex: 1, minWidth: 0, padding: 'clamp(1.5rem,3vw,2.5rem)', overflowX: 'hidden' }}>
+
+                {/* ───── OVERVIEW ───── */}
+                {activeTab === 'OVERVIEW' && (
+                    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+
+                        {/* Header */}
+                        <div>
+                            <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 0.25rem' }}>
+                                Good day, {user?.name?.split(' ')[0]} 👋
+                            </h1>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
+                                Here's a snapshot of your farm operations.
+                            </p>
                         </div>
 
-                        <div className="flex-1 p-6 overflow-y-auto d-flex flex-col gap-4">
-                            {communityMessages.map((msg) => (
-                                <div key={msg.id} className={`d-flex flex-col ${msg.isMe ? 'items-end' : 'items-start'}`}>
-                                    <div className="text-[10px] text-muted mb-1 px-1">
-                                        {msg.sender} • {msg.time}
-                                    </div>
-                                    <div className={`max-w-[75%] p-4 rounded-xl text-sm leading-relaxed border ${msg.isMe ? 'bg-primary/20 text-primary border-primary/30 rounded-br-none' : 'bg-white-5 text-main border-white-10 rounded-bl-none'}`}>
-                                        {msg.text}
-                                    </div>
+                        {/* Stat row */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: '1rem' }}>
+                            <StatCard label="Total Revenue" value={analytics?.totalRevenue ? `GH₵ ${analytics.totalRevenue.toLocaleString()}` : 'GH₵ 0'} sub="Last 30 days" icon={TrendingUp} />
+                            <StatCard label="Completed Orders" value={analytics?.completedOrders ?? 0} sub="Fulfilled" icon={CheckCircle} accent="#10b981" />
+                            <StatCard label="Active Orders" value={analytics?.activeOrders ?? 0} sub="In progress" icon={Clock} accent="#3b82f6" />
+                            <StatCard label="Pending Orders" value={analytics?.pendingOrders ?? 0} sub="Needs action" icon={Package} accent="#f59e0b" />
+                            <StatCard label="Listed Products" value={products.length} sub={`${products.filter(p => !p.isSoldOut).length} available`} icon={Boxes} />
+                            <StatCard label="Wallet Balance" value={wallet ? `GH₵ ${wallet.balance?.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'} sub="Available to withdraw" icon={Wallet} accent="#8b5cf6" />
+                        </div>
+
+                        {/* Revenue chart */}
+                        {analytics?.revenueTrend?.length > 0 && (
+                            <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                                <SectionHead title="30-Day Revenue Trend" />
+                                <div style={{ height: 220 }}>
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <AreaChart data={analytics.revenueTrend} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+                                            <defs>
+                                                <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
+                                                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                                                </linearGradient>
+                                            </defs>
+                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.04)" />
+                                            <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v => { const d = new Date(v); return `${d.getMonth()+1}/${d.getDate()}`; }} />
+                                            <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={v => `₵${v}`} />
+                                            <Tooltip contentStyle={{ backgroundColor: '#1e2522', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} formatter={(v: any) => [`GH₵${parseFloat(v).toFixed(2)}`, 'Revenue']} />
+                                            <Area type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#rev)" />
+                                        </AreaChart>
+                                    </ResponsiveContainer>
                                 </div>
-                            ))}
-                        </div>
+                            </div>
+                        )}
 
-                        <div className="p-6 border-top border-white-5 bg-black-20">
-                            <form onSubmit={handleSendCommunityChat} className="d-flex gap-2">
-                                <input
-                                    id="community-chat-input"
-                                    type="text"
-                                    className="input-field flex-1 rounded-full px-6"
-                                    placeholder="Message the cooperative..."
-                                    value={communityChatInput}
-                                    onChange={e => setCommunityChatInput(e.target.value)}
-                                    title="Community Chat Input"
-                                />
-                                <button type="submit" disabled={!communityChatInput.trim()} className={`w-12 h-12 rounded-full border-none d-flex items-center justify-center transition-all ${communityChatInput.trim() ? 'bg-primary cursor-pointer text-white' : 'bg-white-10 cursor-not-allowed text-white'}`} title="Send Message">
-                                    <Send size={18} className="ml-1" />
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Add/Edit Product Modal */}
-            {(isModalOpen || isEditModalOpen) && (
-                <div className="fixed inset-0 z-[2000] d-flex items-center justify-center p-4 bg-black-70 backdrop-blur-sm shadow-xl">
-                    <div className="glass-card w-full max-w-lg max-h-[90vh] overflow-y-auto p-8 bg-surface-dark animate-fade-in relative">
-                        <button onClick={closeModal} className="absolute top-4 right-4 bg-transparent border-none text-muted hover:text-white cursor-pointer text-2xl" title="Close Modal">×</button>
-                        <h2 className="heading-2 text-2xl mb-8">{isEditModalOpen ? 'Edit Product' : 'Add New Product'}</h2>
-
-                        <form onSubmit={isEditModalOpen ? handleUpdateProduct : handleCreateProduct} className="d-flex flex-col gap-6">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="d-flex flex-col gap-2 col-span-full">
-                                    <label className="text-sm">Product Media (Max 10 Images, 1 Video)</label>
-                                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 mt-2 p-4 rounded-xl border-dashed border border-white-10 bg-white-5">
-                                        {imageItems.map((item, idx) => (
-                                            <div key={item.id} className={`relative aspect-square rounded-lg overflow-hidden border cursor-zoom-in ${idx === 0 ? 'border-primary' : 'border-white-10'}`} onClick={() => setPreviewImage(item.url)}>
-                                                <img src={getProxiedUrl(item.url)} alt={`Product Preview ${idx + 1}`} className="w-full h-full object-cover" />
-                                                {idx === 0 && <div className="absolute top-1 left-1 bg-primary text-white text-[8px] px-1 rounded font-extrabold uppercase">PRIMARY</div>}
-                                                <div className="absolute inset-0 bg-black-40 opacity-0 hover:opacity-100 transition-all d-flex flex-col items-center justify-center gap-2">
-                                                    <div className="d-flex gap-1">
-                                                        <button type="button" onClick={(e) => { e.stopPropagation(); moveImage(idx, 'up'); }} disabled={idx === 0} className="w-6 h-6 bg-white text-black border-none rounded text-xs cursor-pointer">↑</button>
-                                                        <button type="button" onClick={(e) => { e.stopPropagation(); moveImage(idx, 'down'); }} disabled={idx === imageItems.length - 1} className="w-6 h-6 bg-white text-black border-none rounded text-xs cursor-pointer">↓</button>
-                                                    </div>
-                                                    <button type="button" title="Set as Primary" onClick={(e) => { e.stopPropagation(); setPrimaryImage(idx); }} className="px-2 py-1 bg-primary text-white text-[8px] font-bold border-none rounded cursor-pointer">⭐ PRIMARY</button>
-                                                    <button type="button" onClick={(e) => { e.stopPropagation(); removeImage(item.id); }} className="px-2 py-1 bg-red-500 text-white text-[8px] font-bold border-none rounded cursor-pointer">REMOVE</button>
+                        {/* Recent products */}
+                        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                            <SectionHead
+                                title="Recent Listings"
+                                action={
+                                    <button onClick={() => setActiveTab('INVENTORY')} style={{ background: 'none', border: 'none', color: 'var(--primary-color)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        View all <ChevronRight size={14} />
+                                    </button>
+                                }
+                            />
+                            {products.length === 0 ? (
+                                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                                    <Boxes size={32} style={{ margin: '0 auto 0.75rem', opacity: 0.3 }} />
+                                    <p style={{ margin: 0, fontSize: '0.875rem' }}>No products yet. Add your first listing.</p>
+                                </div>
+                            ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                    {products.slice(0, 4).map(p => (
+                                        <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)' }}>
+                                            {p.imageUrls?.[0] ? (
+                                                <img src={getProxiedUrl(p.imageUrls[0])} alt={p.name} style={{ width: 44, height: 44, borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
+                                            ) : (
+                                                <div style={{ width: 44, height: 44, borderRadius: '8px', background: 'rgba(16,185,129,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                    <Leaf size={18} color="var(--primary-color)" />
                                                 </div>
+                                            )}
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <p style={{ fontWeight: 600, fontSize: '0.875rem', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</p>
+                                                <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0 }}>{p.availableQuantity} MT · {p.region}</p>
                                             </div>
-                                        ))}
-                                        {imageItems.length < 10 && (
-                                            <label className="d-flex flex-col items-center justify-center aspect-square bg-white-5 rounded-lg border-dashed border border-white-20 cursor-pointer hover:bg-white-10">
-                                                <span className="text-2xl text-primary">+</span>
-                                                <span className="text-[10px] text-muted">Add Image</span>
-                                                <input
-                                                    type="file"
-                                                    accept="image/jpeg, image/png, image/webp"
-                                                    multiple
-                                                    className="hidden"
-                                                    onChange={handleImageChange}
-                                                    title="Upload Product Images"
-                                                />
-                                            </label>
+                                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                                <p style={{ fontWeight: 700, color: 'var(--primary-color)', fontSize: '0.875rem', margin: 0 }}>GH₵ {p.price?.toLocaleString()}</p>
+                                                {p.isSoldOut && <span style={{ fontSize: '0.65rem', color: '#ef4444', fontWeight: 700 }}>SOLD OUT</span>}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* ───── INVENTORY ───── */}
+                {activeTab === 'INVENTORY' && (
+                    <div className="animate-fade-in">
+                        <SectionHead
+                            title={`Inventory — ${products.length} listing${products.length !== 1 ? 's' : ''}`}
+                            action={
+                                <button className="btn-primary" style={{ gap: '0.5rem', fontSize: '0.85rem', padding: '0.6rem 1.1rem' }} onClick={() => setIsModalOpen(true)}>
+                                    <Plus size={15} /> New Listing
+                                </button>
+                            }
+                        />
+
+                        {products.length === 0 ? (
+                            <div style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px dashed rgba(255,255,255,0.1)' }}>
+                                <Boxes size={48} style={{ margin: '0 auto 1rem', opacity: 0.3 }} />
+                                <p style={{ marginBottom: '1rem' }}>You haven't listed any products yet.</p>
+                                <button className="btn-primary" onClick={() => setIsModalOpen(true)} style={{ gap: '0.5rem' }}><Plus size={16} /> Add First Listing</button>
+                            </div>
+                        ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                {products.map(p => (
+                                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1rem 1.25rem', borderRadius: '14px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', transition: 'border-color 0.15s' }}>
+                                        {p.imageUrls?.[0] ? (
+                                            <img src={getProxiedUrl(p.imageUrls[0])} alt={p.name} style={{ width: 56, height: 56, borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }} />
+                                        ) : (
+                                            <div style={{ width: 56, height: 56, borderRadius: '10px', background: 'rgba(16,185,129,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                <Leaf size={22} color="var(--primary-color)" />
+                                            </div>
+                                        )}
+
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.2rem' }}>
+                                                <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>{p.name}</span>
+                                                {p.isOrganic && <span style={{ background: 'rgba(16,185,129,0.15)', color: '#10b981', fontSize: '0.6rem', fontWeight: 800, padding: '2px 7px', borderRadius: '20px', textTransform: 'uppercase' }}>Organic</span>}
+                                                {p.isSoldOut && <span style={{ background: 'rgba(239,68,68,0.15)', color: '#ef4444', fontSize: '0.6rem', fontWeight: 800, padding: '2px 7px', borderRadius: '20px', textTransform: 'uppercase' }}>Sold Out</span>}
+                                            </div>
+                                            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0 }}>
+                                                {formatCategory(p.category, '—')} · {p.qualityGrade} · {p.availableQuantity} MT · {p.region}
+                                            </p>
+                                        </div>
+
+                                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                            <p style={{ fontWeight: 800, color: 'var(--primary-color)', fontSize: '1rem', margin: '0 0 0.25rem' }}>GH₵ {p.price?.toLocaleString()}</p>
+                                            <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)', margin: 0 }}>per MT</p>
+                                        </div>
+
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                                            <button
+                                                onClick={() => toggleSoldOut(p.id, p.isSoldOut)}
+                                                style={{ fontSize: '0.72rem', padding: '5px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}
+                                            >
+                                                {p.isSoldOut ? 'Mark Available' : 'Mark Sold Out'}
+                                            </button>
+                                            <button onClick={() => handleEditClick(p)} title="Edit" style={{ width: 34, height: 34, borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                                <Edit size={15} />
+                                            </button>
+                                            <button onClick={() => handleDeleteProduct(p.id)} title="Delete" style={{ width: 34, height: 34, borderRadius: '8px', border: '1px solid rgba(239,68,68,0.2)', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ef4444' }}>
+                                                <Trash2 size={15} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* ───── ANALYTICS ───── */}
+                {activeTab === 'ANALYTICS' && (
+                    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        <SectionHead title="Sales Analytics" action={<button onClick={fetchAnalytics} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem' }}><RefreshCw size={13} /> Refresh</button>} />
+
+                        {analyticsError && (
+                            <div style={{ textAlign: 'center', padding: '3rem', background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.07)' }}>
+                                <AlertTriangle size={36} color="#f59e0b" style={{ margin: '0 auto 1rem' }} />
+                                <p style={{ color: 'var(--text-muted)', marginBottom: '1rem' }}>Could not load analytics.</p>
+                                <button className="btn-primary" onClick={fetchAnalytics}>Retry</button>
+                            </div>
+                        )}
+
+                        {!analyticsError && !analytics && (
+                            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                                <Leaf size={28} color="var(--primary-color)" className="animate-pulse" style={{ margin: '0 auto 0.75rem' }} />
+                                <p style={{ margin: 0 }}>Loading analytics...</p>
+                            </div>
+                        )}
+
+                        {analytics && (
+                            <>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '1rem' }}>
+                                    <StatCard label="Total Revenue" value={`GH₵ ${(analytics.totalRevenue || 0).toLocaleString()}`} icon={TrendingUp} />
+                                    <StatCard label="Completed" value={analytics.completedOrders ?? 0} icon={CheckCircle} accent="#10b981" />
+                                    <StatCard label="Active" value={analytics.activeOrders ?? 0} icon={Clock} accent="#3b82f6" />
+                                    <StatCard label="Pending" value={analytics.pendingOrders ?? 0} icon={Package} accent="#f59e0b" />
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: '1.5rem' }}>
+                                    <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem', height: 320 }}>
+                                        <p style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '1rem' }}>30-Day Revenue</p>
+                                        <ResponsiveContainer width="100%" height="85%">
+                                            <AreaChart data={analytics.revenueTrend} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
+                                                <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#10b981" stopOpacity={0.25} /><stop offset="95%" stopColor="#10b981" stopOpacity={0} /></linearGradient></defs>
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.04)" />
+                                                <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={10} tickLine={false} axisLine={false} tickFormatter={v => { const d = new Date(v); return `${d.getMonth()+1}/${d.getDate()}`; }} />
+                                                <YAxis stroke="var(--text-muted)" fontSize={10} tickLine={false} axisLine={false} tickFormatter={v => `₵${v}`} />
+                                                <Tooltip contentStyle={{ backgroundColor: '#1e2522', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} formatter={(v: any) => [`GH₵${parseFloat(v).toFixed(2)}`, 'Revenue']} />
+                                                <Area type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#ag)" />
+                                            </AreaChart>
+                                        </ResponsiveContainer>
+                                    </div>
+
+                                    <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem', height: 320, display: 'flex', flexDirection: 'column' }}>
+                                        <p style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '1rem' }}>Top Buying Regions</p>
+                                        {analytics.topRegions?.length > 0 ? (
+                                            <div style={{ flex: 1, minHeight: 0 }}>
+                                                <ResponsiveContainer width="100%" height="100%">
+                                                    <RechartsPieChart>
+                                                        <Pie data={analytics.topRegions} cx="50%" cy="50%" innerRadius={70} outerRadius={105} paddingAngle={4} dataKey="value" label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`} labelLine={false}>
+                                                            {analytics.topRegions.map((_: any, i: number) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                                                        </Pie>
+                                                        <Tooltip contentStyle={{ backgroundColor: '#1e2522', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px' }} itemStyle={{ color: '#fff' }} formatter={(v: any) => [`${v} Orders`]} />
+                                                    </RechartsPieChart>
+                                                </ResponsiveContainer>
+                                            </div>
+                                        ) : (
+                                            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.875rem' }}>No regional data yet.</div>
                                         )}
                                     </div>
-                                    <p className="text-[10px] text-muted mt-2">Drag or use arrows to reorder. First image is used as primary. Max 2MB per image (Auto-compressed).</p>
                                 </div>
-                                <div className="d-flex flex-col gap-2 col-span-full">
-                                    <label htmlFor="product-video" className="text-sm">Video Showcase (Optional)</label>
-                                    <input
-                                        id="product-video"
-                                        type="file"
-                                        accept="video/mp4, video/webm, video/quicktime"
-                                        className="input-field p-2"
-                                        onChange={e => e.target.files && setVideoFile(e.target.files[0])}
-                                        title="Upload Product Video"
-                                    />
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {/* ───── FINANCE ───── */}
+                {activeTab === 'FINANCE' && (
+                    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        <SectionHead title="Wallet & Finance" />
+
+                        {walletError && (
+                            <div style={{ textAlign: 'center', padding: '3rem', background: 'rgba(255,255,255,0.02)', borderRadius: '16px' }}>
+                                <AlertTriangle size={36} color="#f59e0b" style={{ margin: '0 auto 1rem' }} />
+                                <p style={{ color: 'var(--text-muted)', marginBottom: '1rem' }}>Could not load wallet.</p>
+                                <button className="btn-primary" onClick={fetchWallet}>Retry</button>
+                            </div>
+                        )}
+
+                        {!walletError && !wallet && (
+                            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                                <Leaf size={28} color="var(--primary-color)" className="animate-pulse" style={{ margin: '0 auto 0.75rem' }} />
+                                <p style={{ margin: 0 }}>Loading wallet...</p>
+                            </div>
+                        )}
+
+                        {wallet && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: '1.5rem', alignItems: 'start' }}>
+                                {/* Left col */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                                    {/* Balance card */}
+                                    <div style={{ borderRadius: '16px', padding: '1.75rem', background: 'linear-gradient(135deg,rgba(16,185,129,0.15),rgba(16,185,129,0.03))', border: '1px solid rgba(16,185,129,0.25)' }}>
+                                        <p style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#6ee7b7', margin: '0 0 0.5rem' }}>Available Balance</p>
+                                        <p style={{ fontSize: '2.5rem', fontWeight: 800, color: '#fff', margin: '0 0 0.25rem', lineHeight: 1 }}>
+                                            <span style={{ fontSize: '1rem', color: '#6ee7b7', marginRight: '0.3rem', verticalAlign: 'top', lineHeight: 2.5 }}>GH₵</span>
+                                            {wallet.balance?.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                                        </p>
+                                        <p style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.5)', margin: 0 }}>Escrow held: GH₵ {wallet.escrowBalance?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</p>
+                                    </div>
+
+                                    {/* Withdraw form */}
+                                    <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                                        <p style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 1rem', color: 'var(--text-main)' }}>Withdraw to MTN MoMo</p>
+                                        <form onSubmit={handleWithdraw} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                                <label htmlFor="momo-num" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Phone Number</label>
+                                                <input id="momo-num" type="text" className="input-field" placeholder="024 123 4567" value={momoNumber} onChange={e => setMomoNumber(e.target.value)} required title="MoMo number" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                            </div>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                                <label htmlFor="wd-amt" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Amount (GH₵)</label>
+                                                <input id="wd-amt" type="number" className="input-field" placeholder="Enter amount" value={withdrawAmount} onChange={e => setWithdrawAmount(e.target.value)} max={wallet.balance} required title="Withdraw amount" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                            </div>
+                                            <button type="submit" className="btn-primary" disabled={isWithdrawing || !withdrawAmount || parseFloat(withdrawAmount) > wallet.balance}>
+                                                {isWithdrawing ? 'Processing...' : 'Withdraw Funds'}
+                                            </button>
+                                        </form>
+                                    </div>
+
+                                    {/* Financial services — not offered yet. These buttons used to
+                                        toast "coming soon", which reads as a live product. */}
+                                    <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                        <p style={{ fontSize: '0.85rem', fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>Financial Services</p>
+                                        <button className="btn-outline" disabled style={{ gap: '0.5rem', fontSize: '0.85rem', opacity: 0.6, cursor: 'not-allowed' }} title="Not available yet">
+                                            <Landmark size={16} /> Apply for Agri-Loan
+                                        </button>
+                                        <button className="btn-outline" disabled style={{ gap: '0.5rem', fontSize: '0.85rem', opacity: 0.6, cursor: 'not-allowed' }} title="Not available yet">
+                                            <ShieldCheck size={16} /> Enroll in Crop Insurance
+                                        </button>
+                                        <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+                                            Loans and crop insurance are not offered on FarmLink yet.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Transaction ledger */}
+                                <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                                    <p style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 1.25rem', color: 'var(--text-main)' }}>Transaction History</p>
+                                    {wallet.transactions?.length > 0 ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                            {wallet.transactions.map((tx: any) => {
+                                                const isCredit = tx.type === 'DEPOSIT' || tx.type === 'ESCROW_RELEASE' || tx.type === 'REFUND';
+                                                return (
+                                                    <div key={tx.id} style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)' }}>
+                                                        <div style={{ width: 36, height: 36, borderRadius: '10px', background: isCredit ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                            {isCredit ? <ArrowDownRight size={16} color="#10b981" /> : <ArrowUpRight size={16} color="#ef4444" />}
+                                                        </div>
+                                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                                            <p style={{ fontWeight: 600, fontSize: '0.825rem', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tx.description || tx.type.replace(/_/g, ' ')}</p>
+                                                            <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)', margin: 0 }} suppressHydrationWarning>
+                                                                {new Date(tx.createdAt).toLocaleDateString()} &bull; {tx.status}
+                                                            </p>
+                                                        </div>
+                                                        <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0, color: isCredit ? '#10b981' : 'var(--text-main)', flexShrink: 0 }}>
+                                                            {isCredit ? '+' : '-'}GH₵{Math.abs(tx.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                                                        </p>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '0.875rem' }}>No transactions yet.</div>
+                                    )}
                                 </div>
                             </div>
-                            <div className="d-flex flex-col gap-2">
-                                <label htmlFor="product-name" className="text-sm">Product Name</label>
-                                <input
-                                    id="product-name"
-                                    type="text"
-                                    required
-                                    className="input-field"
-                                    value={formData.name}
-                                    onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                    title="Product Name"
-                                />
+                        )}
+                    </div>
+                )}
+
+                {/* ───── AI ADVISORY ───── */}
+                {activeTab === 'ADVISORY' && (
+                    <div className="animate-fade-in" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: '1.5rem', alignItems: 'start' }}>
+
+                        {/* Seasonal guide */}
+                        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
+                                <CloudRain size={18} color="#3b82f6" />
+                                <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>Ghana Seasonal Guide</p>
+                                {profileData.region && <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>{profileData.region}</span>}
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="product-price" className="text-sm d-flex justify-between">
-                                        Price per MT (GHS)
-                                        <span className="text-[10px] text-primary">🤖 AI Fair Price: ~2,400 GHS</span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                {[
+                                    { icon: <Sun size={16} color="#f59e0b" />, label: 'Major Dry Season', period: 'Nov–Mar', tip: 'Ideal for onion, tomato, pepper. Irrigate early to reduce evaporation.' },
+                                    { icon: <CloudRain size={16} color="#3b82f6" />, label: 'Major Rains', period: 'Apr–Jul', tip: 'Plant maize, cassava, plantain. Watch for fungal disease.' },
+                                    { icon: <Wind size={16} color="#94a3b8" />, label: 'Minor Dry', period: 'Aug (Harmattan)', tip: 'Short dry spell in south. Good for land prep in Ashanti / Brong Ahafo.' },
+                                    { icon: <Thermometer size={16} color="#10b981" />, label: 'Minor Rains', period: 'Sep–Oct', tip: 'Second planting of maize. Harvest and dry yam before December.' },
+                                ].map((s, i) => (
+                                    <div key={i} style={{ display: 'flex', gap: '0.75rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)' }}>
+                                        <div style={{ marginTop: 2 }}>{s.icon}</div>
+                                        <div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.2rem' }}>
+                                                <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>{s.label}</span>
+                                                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.05)', padding: '1px 7px', borderRadius: '20px' }}>{s.period}</span>
+                                            </div>
+                                            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>{s.tip}</p>
+                                        </div>
+                                    </div>
+                                ))}
+                                <a href="https://www.meteo.gov.gh" target="_blank" rel="noopener noreferrer" style={{ color: '#3b82f6', fontSize: '0.75rem', textAlign: 'center', marginTop: '0.25rem' }}>
+                                    Live forecasts &#8594; Ghana Met Agency
+                                </a>
+                            </div>
+                        </div>
+
+                        {/* AI Chat */}
+                        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', overflow: 'hidden', display: 'flex', flexDirection: 'column', height: 520 }}>
+                            <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(0,0,0,0.2)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                    <div style={{ width: 36, height: 36, borderRadius: '10px', background: 'linear-gradient(135deg,var(--primary-color),#0ea5e9)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                        <Bot size={18} color="#fff" />
+                                    </div>
+                                    <div>
+                                        <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>ASK FARM AI</p>
+                                        <p style={{ fontSize: '0.68rem', color: chatStatusColor, margin: 0 }}>● {chatStatusText}</p>
+                                    </div>
+                                </div>
+                                {chatMessages.length > 1 && (
+                                    <button type="button" onClick={resetAdvisoryChat} disabled={isChatLoading} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.75rem', cursor: isChatLoading ? 'not-allowed' : 'pointer' }}>
+                                        Clear
+                                    </button>
+                                )}
+                            </div>
+                            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                {chatMessages.map((msg) => (
+                                    <div key={msg.id} style={{ display: 'flex', justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start' }}>
+                                        <div style={{
+                                            maxWidth: '82%', padding: '0.65rem 0.9rem', borderRadius: '12px',
+                                            fontSize: '0.85rem', lineHeight: 1.6,
+                                            background: msg.role === 'user' ? 'var(--primary-color)' : msg.isError ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.05)',
+                                            border: msg.isError ? '1px solid rgba(239,68,68,0.35)' : 'none',
+                                            color: msg.isError ? '#fca5a5' : '#fff',
+                                            borderBottomRightRadius: msg.role === 'user' ? 4 : 12,
+                                            borderBottomLeftRadius: msg.role === 'user' ? 12 : 4,
+                                        }}>
+                                            {msg.role === 'assistant' ? <AiMessageContent content={msg.content} /> : msg.content}
+                                        </div>
+                                    </div>
+                                ))}
+                                {isChatLoading && (
+                                    <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                                        <div style={{ padding: '0.65rem 0.9rem', borderRadius: '12px', background: 'rgba(255,255,255,0.05)', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                                            Generating advice...
+                                        </div>
+                                    </div>
+                                )}
+                                <div ref={chatEndRef} />
+                            </div>
+                            <form onSubmit={handleSendChat} style={{ padding: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', gap: '0.5rem' }}>
+                                <input id="ai-chat-in" type="text" className="input-field" maxLength={2000} disabled={isChatLoading} placeholder="Ask about crops, prices, soil..." value={chatInput} onChange={e => setChatInput(e.target.value)} title="AI chat" style={{ padding: '10px 14px', fontSize: '0.875rem', flex: 1 }} />
+                                <button type="submit" disabled={!chatInput.trim() || isChatLoading} title="Send" style={{ width: 42, height: 42, borderRadius: '10px', border: 'none', background: chatInput.trim() && !isChatLoading ? 'var(--primary-color)' : 'rgba(255,255,255,0.08)', cursor: chatInput.trim() && !isChatLoading ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                    <Send size={16} color="#fff" />
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                )}
+
+                {/* ───── INSIGHTS ───── */}
+                {activeTab === 'INSIGHTS' && (
+                    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        <SectionHead title="Market Insights" action={<button onClick={fetchMarketInsights} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem' }}><RefreshCw size={13} /> Refresh</button>} />
+
+                        {marketInsightsLoading && (
+                            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                                <Leaf size={28} color="var(--primary-color)" className="animate-pulse" style={{ margin: '0 auto 0.75rem' }} />
+                                <p style={{ margin: 0 }}>Fetching market data...</p>
+                            </div>
+                        )}
+
+                        {!marketInsightsLoading && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: '1.5rem', alignItems: 'start' }}>
+                                {/* Price trends */}
+                                <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem' }}>
+                                        <TrendingUp size={16} color="var(--primary-color)" />
+                                        <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>Market Price Trends</p>
+                                    </div>
+                                    {marketInsights?.market?.marketTrends?.length > 0 ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                            {marketInsights.market.marketTrends.map((item: any, i: number) => (
+                                                <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)' }}>
+                                                    <div>
+                                                        <p style={{ fontWeight: 600, fontSize: '0.875rem', margin: 0 }}>{item.crop}</p>
+                                                        <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', margin: 0 }}>{item.totalDemand} MT (30d)</p>
+                                                    </div>
+                                                    <div style={{ textAlign: 'right' }}>
+                                                        <p style={{ fontWeight: 700, color: 'var(--primary-color)', fontSize: '0.875rem', margin: '0 0 0.2rem' }}>GH₵ {item.averagePrice?.toFixed(2)}/MT</p>
+                                                        <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '2px 8px', borderRadius: '20px', background: item.trend === 'RISING' ? 'rgba(16,185,129,0.15)' : item.trend === 'FALLING' ? 'rgba(239,68,68,0.15)' : 'rgba(255,255,255,0.08)', color: item.trend === 'RISING' ? '#10b981' : item.trend === 'FALLING' ? '#ef4444' : '#94a3b8' }}>{item.trend}</span>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                            <div style={{ marginTop: '0.5rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                                Market: <strong style={{ color: 'var(--text-main)' }}>{marketInsights.market.overallSupplyVsDemand?.status}</strong>
+                                                {' '}&mdash; Supply {marketInsights.market.overallSupplyVsDemand?.supply?.toLocaleString()} MT &nbsp;/&nbsp; Demand {marketInsights.market.overallSupplyVsDemand?.demand?.toLocaleString()} MT
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', textAlign: 'center', padding: '2rem 0' }}>No trend data yet. Appears once orders are placed.</p>
+                                    )}
+                                </div>
+
+                                {/* Regional heatmap */}
+                                <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem' }}>
+                                        <MapPin size={16} color="#3b82f6" />
+                                        <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>Regional Supply</p>
+                                    </div>
+                                    {marketInsights?.heatmap?.heatmap?.length > 0 ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                            {[...marketInsights.heatmap.heatmap].sort((a: any, b: any) => b.supplyVolume - a.supplyVolume).map((item: any, i: number) => {
+                                                const low = item.alertLevel === 'LOW_SUPPLY_WARNING';
+                                                return (
+                                                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)' }}>
+                                                        <MapPin size={13} color={low ? '#ef4444' : '#10b981'} style={{ flexShrink: 0 }} />
+                                                        <span style={{ flex: 1, fontSize: '0.85rem', fontWeight: 500 }}>{item.region}</span>
+                                                        <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>{item.supplyVolume?.toLocaleString()} MT</span>
+                                                        <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '2px 8px', borderRadius: '20px', background: low ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.1)', color: low ? '#ef4444' : '#10b981' }}>{low ? '⚠ Low' : '✓ OK'}</span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', textAlign: 'center', padding: '2rem 0' }}>No supply data yet.</p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* ───── COMMUNITY ───── */}
+                {activeTab === 'COMMUNITY' && (
+                    <div className="animate-fade-in" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: '1.5rem', alignItems: 'start' }}>
+                        {/* What exists today */}
+                        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                                <Users size={16} color="var(--primary-color)" />
+                                <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>Messaging</p>
+                            </div>
+                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.6 }}>
+                                Talk to buyers and other farmers one-to-one about your listings — offers, prices and delivery, all in one thread.
+                            </p>
+                            <button
+                                onClick={() => router.push('/messages')}
+                                style={{ marginTop: '0.5rem', padding: '0.7rem 1rem', borderRadius: '10px', border: 'none', background: 'var(--primary-color)', color: '#fff', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', width: '100%' }}
+                            >
+                                Open Negotiation Hub
+                            </button>
+                        </div>
+
+                        {/* Honest placeholder for what isn't built yet */}
+                        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px dashed rgba(255,255,255,0.14)', borderRadius: '16px', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
+                                <Users size={16} color="var(--text-muted)" />
+                                <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>Cooperative Hubs</p>
+                            </div>
+                            <p style={{ fontWeight: 700, fontSize: '0.95rem', margin: 0 }}>Group chat is not available yet.</p>
+                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.6 }}>
+                                Regional hubs for pooling transport and sharing local prices haven&rsquo;t been built. There are no other members
+                                posting here right now — when hubs launch, they&rsquo;ll appear in this list.
+                            </p>
+                        </div>
+                    </div>
+                )}
+
+                {/* ───── PROFILE ───── */}
+                {activeTab === 'PROFILE' && (
+                    <div className="animate-fade-in" style={{ maxWidth: 760 }}>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+                            <div>
+                                <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 0.25rem' }}>Farm Profile &amp; Verification</h2>
+                                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: 0 }}>This is what buyers and logistics see about you.</p>
+                            </div>
+                            <span style={{ padding: '5px 14px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 700, background: user?.isVerified ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.1)', color: user?.isVerified ? '#10b981' : '#f59e0b', border: `1px solid ${user?.isVerified ? 'rgba(16,185,129,0.3)' : 'rgba(245,158,11,0.3)'}`, flexShrink: 0 }}>
+                                {user?.isVerified ? '✓ KYC Verified' : '⏳ Pending Verification'}
+                            </span>
+                        </div>
+
+                        <form onSubmit={handleSaveProfile} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+
+                            {/* ── Avatar upload ── */}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', paddingBottom: '1.25rem', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                                <div style={{ position: 'relative', flexShrink: 0 }}>
+                                    <div style={{ width: 80, height: 80, borderRadius: '50%', overflow: 'hidden', background: 'linear-gradient(135deg,#10b981,#059669)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2rem', fontWeight: 800, color: '#fff', border: '3px solid rgba(16,185,129,0.3)' }}>
+                                        {user?.avatarUrl
+                                            ? <img src={user.avatarUrl} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            : (user?.name?.charAt(0).toUpperCase() || 'F')
+                                        }
+                                    </div>
+                                    {avatarUploading && (
+                                        <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                            <RefreshCw size={18} color="#fff" className="animate-spin" />
+                                        </div>
+                                    )}
+                                </div>
+                                <div>
+                                    <p style={{ fontWeight: 600, fontSize: '0.875rem', margin: '0 0 0.25rem' }}>Profile Picture</p>
+                                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0 0 0.75rem' }}>JPG, PNG or WebP · Max 5 MB · Cropped to a square</p>
+                                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 1rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', transition: 'background 0.15s' }}
+                                        onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.08)')}
+                                        onMouseLeave={e => (e.currentTarget.style.background = 'rgba(255,255,255,0.04)')}
+                                    >
+                                        {avatarUploading ? 'Uploading...' : '↑ Upload Photo'}
+                                        <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} disabled={avatarUploading} title="Upload profile picture" />
                                     </label>
-                                    <input
-                                        id="product-price"
-                                        type="number"
-                                        required
-                                        className="input-field"
-                                        value={formData.price}
-                                        onChange={e => setFormData({ ...formData, price: e.target.value })}
-                                        title="Price per Metric Ton"
-                                    />
                                 </div>
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="product-quantity" className="text-sm">Available Quantity (MT)</label>
-                                    <input
-                                        id="product-quantity"
-                                        type="number"
-                                        required
-                                        className="input-field"
-                                        value={formData.availableQuantity}
-                                        onChange={e => setFormData({ ...formData, availableQuantity: parseInt(e.target.value) || 0 })}
-                                        title="Available Quantity"
-                                    />
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: '1rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-name" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Farm / Cooperative Name *</label>
+                                    <input id="pf-name" type="text" className="input-field" value={profileData.farmName} onChange={e => setProfileData({ ...profileData, farmName: e.target.value })} placeholder="e.g. Abena Farms Ltd" required style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-phone" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Phone (MoMo / WhatsApp) *</label>
+                                    <input id="pf-phone" type="tel" className="input-field" value={profileData.phone} onChange={e => setProfileData({ ...profileData, phone: e.target.value })} placeholder="024 123 4567" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="min-order" className="text-sm">Minimum Order (MT)</label>
-                                    <input
-                                        id="min-order"
-                                        type="number"
-                                        required
-                                        className="input-field"
-                                        value={formData.minOrderQuantity}
-                                        onChange={e => setFormData({ ...formData, minOrderQuantity: parseInt(e.target.value) || 0 })}
-                                        title="Minimum Order Quantity"
-                                    />
-                                </div>
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="harvest-date" className="text-sm">Harvest Date</label>
-                                    <input
-                                        id="harvest-date"
-                                        type="date"
-                                        required
-                                        className="input-field"
-                                        value={formData.harvestDate}
-                                        onChange={e => setFormData({ ...formData, harvestDate: e.target.value })}
-                                        title="Harvest Date"
-                                    />
-                                </div>
-                            </div>
-                            <div className="d-flex flex-col gap-2">
-                                <label htmlFor="product-desc" className="text-sm">Description</label>
-                                <textarea
-                                    id="product-desc"
-                                    className="input-field resize-y"
-                                    rows={4}
-                                    value={formData.description}
-                                    onChange={e => setFormData({ ...formData, description: e.target.value })}
-                                    title="Product Description"
-                                />
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="product-category" className="text-sm">Category</label>
-                                    <select
-                                        id="product-category"
-                                        className="input-field"
-                                        value={formData.category}
-                                        onChange={e => setFormData({ ...formData, category: e.target.value })}
-                                        title="Product Category"
-                                    >
-                                        <option value="VEGETABLES">Vegetables</option>
-                                        <option value="FRUITS">Fruits</option>
-                                        <option value="DAIRY">Dairy</option>
-                                        <option value="MEAT">Meat</option>
-                                        <option value="GRAINS">Grains</option>
-                                        <option value="OTHER">Other</option>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '1rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-type" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Farmer Type</label>
+                                    <select id="pf-type" className="input-field" value={profileData.farmType} onChange={e => setProfileData({ ...profileData, farmType: e.target.value })} style={{ padding: '10px 14px', fontSize: '0.9rem' }}>
+                                        <option value="INDIVIDUAL">Individual</option>
+                                        <option value="COOPERATIVE">Cooperative</option>
+                                        <option value="AGRIBUSINESS">Agribusiness</option>
                                     </select>
                                 </div>
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="product-region" className="text-sm">Source Region</label>
-                                    <select
-                                        id="product-region"
-                                        className="input-field"
-                                        value={formData.region}
-                                        onChange={e => setFormData({ ...formData, region: e.target.value })}
-                                        title="Source Region"
-                                    >
-                                        <option value="Greater Accra">Greater Accra</option>
-                                        <option value="Ashanti Region">Ashanti Region</option>
-                                        <option value="Northern Region">Northern Region</option>
-                                        <option value="Volta Region">Volta Region</option>
-                                        <option value="Brong Ahafo Region">Brong Ahafo Region</option>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-exp" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Years of Experience</label>
+                                    <input id="pf-exp" type="number" min="0" max="100" className="input-field" value={profileData.experienceYears} onChange={e => setProfileData({ ...profileData, experienceYears: e.target.value })} placeholder="e.g. 10" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-products" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Primary Products *</label>
+                                    <input id="pf-products" type="text" className="input-field" value={profileData.primaryProducts} onChange={e => setProfileData({ ...profileData, primaryProducts: e.target.value })} placeholder="Maize, Tomatoes" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: '1rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-size" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Farm Size</label>
+                                    <input id="pf-size" type="number" min="0" step="0.1" className="input-field" value={profileData.farmSize} onChange={e => setProfileData({ ...profileData, farmSize: e.target.value })} placeholder="e.g. 5" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-unit" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Unit</label>
+                                    <select id="pf-unit" className="input-field" value={profileData.farmSizeUnit} onChange={e => setProfileData({ ...profileData, farmSizeUnit: e.target.value })} style={{ padding: '10px 14px', fontSize: '0.9rem' }}>
+                                        <option value="ACRES">Acres</option>
+                                        <option value="HECTARES">Hectares</option>
+                                    </select>
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-region" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Region *</label>
+                                    <select id="pf-region" className="input-field" value={profileData.region} onChange={e => setProfileData({ ...profileData, region: e.target.value })} style={{ padding: '10px 14px', fontSize: '0.9rem' }}>
+                                        <option value="">Select region</option>
+                                        {['Greater Accra','Ashanti','Western','Western North','Central','Eastern','Volta','Oti','Northern','Savannah','North East','Upper East','Upper West','Bono','Bono East','Ahafo'].map(r => <option key={r} value={r}>{r}</option>)}
                                     </select>
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="d-flex flex-col gap-2">
-                                    <label htmlFor="quality-grade" className="text-sm">Quality Grade</label>
-                                    <select
-                                        id="quality-grade"
-                                        className="input-field"
-                                        value={formData.qualityGrade}
-                                        onChange={e => setFormData({ ...formData, qualityGrade: e.target.value })}
-                                        title="Quality Grade"
-                                    >
-                                        <option value="Premium">Premium</option>
-                                        <option value="Grade A">Grade A</option>
-                                        <option value="Grade B">Grade B</option>
-                                        <option value="Standard">Standard</option>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: '1rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-district" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>District / Town *</label>
+                                    <input id="pf-district" type="text" className="input-field" value={profileData.district} onChange={e => setProfileData({ ...profileData, district: e.target.value })} placeholder="e.g. Ejisu" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="pf-community" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Community / Landmark</label>
+                                    <input id="pf-community" type="text" className="input-field" value={profileData.community} onChange={e => setProfileData({ ...profileData, community: e.target.value })} placeholder="Nearby landmark" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                <label htmlFor="pf-pickup" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Pickup Location / Instructions</label>
+                                <input id="pf-pickup" type="text" className="input-field" value={profileData.pickupLocation} onChange={e => setProfileData({ ...profileData, pickupLocation: e.target.value })} placeholder="Where should buyers/logistics pick up produce?" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                            </div>
+
+                            <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                                <strong style={{ color: 'var(--text-main)' }}>Next step:</strong> add MoMo payout details and ID documents in the KYC verification flow to unlock full buyer trust and faster payouts.
+                            </div>
+
+                            <button type="submit" className="btn-primary" disabled={isSavingProfile} style={{ alignSelf: 'flex-start', padding: '0.65rem 1.75rem', fontSize: '0.9rem' }}>
+                                {isSavingProfile ? 'Saving...' : 'Save Profile'}
+                            </button>
+                        </form>
+                    </div>
+                )}
+
+            </main>
+
+            {/* ════════════════════════════════════════════════════════════
+                PRODUCT MODAL (create / edit)
+            ════════════════════════════════════════════════════════════ */}
+            {(isModalOpen || isEditModalOpen) && (
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                    <div style={{ background: '#161c1a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '20px', width: '100%', maxWidth: 540, maxHeight: '90vh', overflowY: 'auto', padding: '2rem', position: 'relative' }} className="animate-fade-in">
+                        <button onClick={closeModal} title="Close" style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'rgba(255,255,255,0.05)', border: 'none', cursor: 'pointer', borderRadius: '8px', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                            <X size={16} />
+                        </button>
+
+                        <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: '0 0 1.5rem' }}>
+                            {isEditModalOpen ? 'Edit Listing' : 'New Product Listing'}
+                        </h2>
+
+                        <form onSubmit={isEditModalOpen ? handleUpdateProduct : handleCreateProduct} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                            {/* Image upload */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Product Images (max 10) *</label>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '0.5rem', padding: '0.75rem', borderRadius: '12px', border: '1px dashed rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.02)' }}>
+                                    {imageItems.map((item, idx) => (
+                                        <div key={item.id} style={{ position: 'relative', aspectRatio: '1', borderRadius: '8px', overflow: 'hidden', border: `2px solid ${idx === 0 ? 'var(--primary-color)' : 'rgba(255,255,255,0.08)'}`, cursor: 'zoom-in' }} onClick={() => setPreviewImage(item.url)}>
+                                            <img src={getProxiedUrl(item.url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            {idx === 0 && <div style={{ position: 'absolute', top: 2, left: 2, background: 'var(--primary-color)', color: '#fff', fontSize: '0.5rem', fontWeight: 800, padding: '1px 5px', borderRadius: '4px' }}>PRIMARY</div>}
+                                            <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', opacity: 0, transition: 'all 0.15s' }}
+                                                onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.background = 'rgba(0,0,0,0.6)'; (e.currentTarget as HTMLDivElement).style.opacity = '1'; }}
+                                                onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.background = 'rgba(0,0,0,0)'; (e.currentTarget as HTMLDivElement).style.opacity = '0'; }}>
+                                                <div style={{ display: 'flex', gap: '2px' }}>
+                                                    <button type="button" onClick={ev => { ev.stopPropagation(); moveImage(idx, 'up'); }} disabled={idx === 0} style={{ width: 20, height: 20, borderRadius: '4px', border: 'none', background: 'rgba(255,255,255,0.8)', color: '#000', cursor: 'pointer', fontSize: '0.6rem', fontWeight: 800 }}>↑</button>
+                                                    <button type="button" onClick={ev => { ev.stopPropagation(); moveImage(idx, 'down'); }} disabled={idx === imageItems.length - 1} style={{ width: 20, height: 20, borderRadius: '4px', border: 'none', background: 'rgba(255,255,255,0.8)', color: '#000', cursor: 'pointer', fontSize: '0.6rem', fontWeight: 800 }}>↓</button>
+                                                </div>
+                                                <button type="button" onClick={ev => { ev.stopPropagation(); setPrimaryImage(idx); }} style={{ fontSize: '0.5rem', fontWeight: 800, padding: '2px 5px', borderRadius: '4px', border: 'none', background: 'var(--primary-color)', color: '#fff', cursor: 'pointer' }}>⭐ PRIMARY</button>
+                                                <button type="button" onClick={ev => { ev.stopPropagation(); setImageItems(imageItems.filter(i => i.id !== item.id)); }} style={{ fontSize: '0.5rem', fontWeight: 800, padding: '2px 5px', borderRadius: '4px', border: 'none', background: '#ef4444', color: '#fff', cursor: 'pointer' }}>REMOVE</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {imageItems.length < 10 && (
+                                        <label style={{ aspectRatio: '1', borderRadius: '8px', border: '1px dashed rgba(255,255,255,0.15)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', background: 'rgba(255,255,255,0.02)', gap: '4px' }}>
+                                            <span style={{ fontSize: '1.4rem', color: 'var(--primary-color)', lineHeight: 1 }}>+</span>
+                                            <span style={{ fontSize: '0.55rem', color: 'var(--text-muted)' }}>Add Image</span>
+                                            <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" style={{ display: 'none' }} onChange={handleImageChange} title="Upload images" />
+                                        </label>
+                                    )}
+                                </div>
+                                <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)', margin: 0 }}>First image is primary. Hover to reorder or remove. Auto-compressed.</p>
+                            </div>
+
+                            {/* Video */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                <label htmlFor="ml-video" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Product Video (optional)</label>
+                                <input id="ml-video" type="file" accept="video/mp4,video/webm,video/quicktime" className="input-field" style={{ padding: '10px 14px', fontSize: '0.85rem' }} onChange={e => e.target.files && setVideoFile(e.target.files[0])} title="Upload video" />
+                            </div>
+
+                            {/* Name */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                <label htmlFor="ml-name" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Product Name *</label>
+                                <input id="ml-name" type="text" required className="input-field" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} placeholder="e.g. Premium White Maize" title="Product name" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-price" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Price / MT (GH₵) *</label>
+                                    <input id="ml-price" type="number" required min="1" step="0.01" className="input-field" value={formData.price} onChange={e => setFormData({ ...formData, price: e.target.value })} placeholder="e.g. 1250" title="Price" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-qty" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Available Qty (MT) *</label>
+                                    <input id="ml-qty" type="number" required min="1" className="input-field" value={formData.availableQuantity} onChange={e => setFormData({ ...formData, availableQuantity: parseInt(e.target.value) || 0 })} title="Quantity" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-min" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Min Order (MT) *</label>
+                                    <input id="ml-min" type="number" required min="1" max={formData.availableQuantity} className="input-field" value={formData.minOrderQuantity} onChange={e => setFormData({ ...formData, minOrderQuantity: parseInt(e.target.value) || 0 })} title="Min order" style={{ padding: '10px 14px', fontSize: '0.9rem', borderColor: formData.minOrderQuantity > formData.availableQuantity ? '#ef4444' : undefined }} />
+                                    {formData.minOrderQuantity > formData.availableQuantity && (
+                                        <span style={{ fontSize: '0.68rem', color: '#ef4444' }}>Cannot exceed available quantity ({formData.availableQuantity} MT)</span>
+                                    )}
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-harvest" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Harvest Date *</label>
+                                    <input id="ml-harvest" type="date" required className="input-field" value={formData.harvestDate} onChange={e => setFormData({ ...formData, harvestDate: e.target.value })} title="Harvest date" style={{ padding: '10px 14px', fontSize: '0.9rem' }} />
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                <label htmlFor="ml-desc" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Description</label>
+                                <textarea id="ml-desc" className="input-field" rows={3} value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} title="Description" style={{ padding: '10px 14px', fontSize: '0.875rem', resize: 'vertical' }} />
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-cat" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Category</label>
+                                    <select id="ml-cat" className="input-field" value={formData.category} onChange={e => setFormData({ ...formData, category: e.target.value })} title="Category" style={{ padding: '10px 14px', fontSize: '0.9rem' }}>
+                                        {PRODUCT_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
                                     </select>
                                 </div>
-                                <div className="d-flex items-center pt-6">
-                                    <label htmlFor="is-organic" className="d-flex items-center gap-2 cursor-pointer m-0">
-                                        <input
-                                            id="is-organic"
-                                            type="checkbox"
-                                            checked={formData.isOrganic}
-                                            onChange={e => setFormData({ ...formData, isOrganic: e.target.checked })}
-                                            className="w-4 h-4"
-                                            title="Is Certified Organic"
-                                        />
-                                        <span className="text-sm">Certified Organic</span>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-region" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Source Region</label>
+                                    <select id="ml-region" className="input-field" value={formData.region} onChange={e => setFormData({ ...formData, region: e.target.value })} title="Region" style={{ padding: '10px 14px', fontSize: '0.9rem' }}>
+                                        {GHANA_REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
+                                    </select>
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                    <label htmlFor="ml-grade" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Quality Grade</label>
+                                    <select id="ml-grade" className="input-field" value={formData.qualityGrade} onChange={e => setFormData({ ...formData, qualityGrade: e.target.value })} title="Grade" style={{ padding: '10px 14px', fontSize: '0.9rem' }}>
+                                        {['Premium','Grade A','Grade B','Standard'].map(g => <option key={g} value={g}>{g}</option>)}
+                                    </select>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', paddingTop: '1.5rem' }}>
+                                    <label htmlFor="ml-organic" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
+                                        <input id="ml-organic" type="checkbox" checked={formData.isOrganic} onChange={e => setFormData({ ...formData, isOrganic: e.target.checked })} style={{ width: 16, height: 16, accentColor: 'var(--primary-color)' }} title="Certified organic" />
+                                        Certified Organic
                                     </label>
                                 </div>
                             </div>
 
-                            <div className="d-flex gap-4 mt-6">
-                                <button type="button" className="btn-outline flex-1 py-3" onClick={closeModal}>Cancel</button>
-                                <button type="submit" className="btn-primary flex-1 py-3" disabled={isSubmitting}>
-                                    {isSubmitting ? 'Saving...' : (isEditModalOpen ? 'Update Listing' : 'Upload V2 Listing')}
+                            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                                <button type="button" className="btn-outline" style={{ flex: 1, fontSize: '0.9rem' }} onClick={closeModal}>Cancel</button>
+                                <button type="submit" className="btn-primary" style={{ flex: 1, fontSize: '0.9rem' }} disabled={isSubmitting}>
+                                    {isSubmitting ? 'Saving...' : isEditModalOpen ? 'Update Listing' : 'Publish Listing'}
                                 </button>
                             </div>
                         </form>
                     </div>
                 </div>
             )}
-            {/* IMAGE LIGHTBOX PREVIEW */}
+
+            {/* Image lightbox */}
             {previewImage && (
-                <div
-                    className="fixed inset-0 bg-black-90 z-[3000] d-flex items-center justify-center cursor-zoom-out backdrop-blur-lg animate-fade-in"
-                    onClick={() => setPreviewImage(null)}
-                >
-                    <div className="relative max-w-[90vw] max-h-[90vh]" onClick={e => e.stopPropagation()}>
-                        <img src={getProxiedUrl(previewImage || '')} alt="Lightbox Preview" className="max-w-full max-h-[90vh] rounded-xl shadow-2xl object-contain" />
-                        <button
-                            className="absolute -top-12 -right-12 bg-transparent border-none text-white text-4xl cursor-pointer"
-                            onClick={() => setPreviewImage(null)}
-                            title="Close Preview"
-                        >
-                            ×
-                        </button>
-                        <p className="absolute -bottom-12 left-0 right-0 text-center text-white-60 text-sm">Click anywhere outside to close</p>
-                    </div>
+                <div onClick={() => setPreviewImage(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', backdropFilter: 'blur(12px)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out' }} className="animate-fade-in">
+                    <button onClick={() => setPreviewImage(null)} title="Close" style={{ position: 'absolute', top: '1.5rem', right: '1.5rem', background: 'rgba(255,255,255,0.1)', border: 'none', cursor: 'pointer', borderRadius: '10px', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+                        <X size={20} />
+                    </button>
+                    <img src={getProxiedUrl(previewImage)} alt="Preview" style={{ maxWidth: '90vw', maxHeight: '90vh', borderRadius: '12px', objectFit: 'contain' }} onClick={e => e.stopPropagation()} />
                 </div>
             )}
         </div>
