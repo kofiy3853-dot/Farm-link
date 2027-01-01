@@ -228,7 +228,23 @@
 
 .mp-cat-pill:hover { border-color: rgba(16, 185, 129, 0.4); color: var(--text-main); }
 .mp-cat-pill.active { background: rgba(16, 185, 129, 0.12); border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
-.mp-cat-icon { font-size: 0.95rem; }
+.mp-cat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.mp-cat-icon img {
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 6px !important;
+  object-fit: cover;
+}
 
 /* ── BODY LAYOUT ── */
 .mp-body {

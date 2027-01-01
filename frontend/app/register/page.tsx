@@ -1,10 +1,10 @@
 ﻿/* eslint-disable @typescript-eslint/no-explicit-any */
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { User, Mail, Lock, UserPlus, Sprout, Truck, Phone, MapPin, Tractor, Building2, CheckCircle2 } from 'lucide-react';
+import { User, Mail, Lock, UserPlus, Sprout, Truck, Phone, MapPin, Tractor, Building2, CheckCircle2, GraduationCap } from 'lucide-react';
 import api from '@/lib/api';
 import { getDashboardPath, useAuthStore } from '@/lib/store';
 import toast, { Toaster } from 'react-hot-toast';
@@ -13,6 +13,7 @@ import { VEHICLE_TYPES } from '@/lib/vehicleTypes';
 
 const PRODUCT_OPTIONS = ['Maize', 'Cassava', 'Yam', 'Plantain', 'Tomatoes', 'Pepper', 'Onion', 'Rice', 'Cocoa', 'Poultry', 'Vegetables', 'Fruits', 'Other'];
 const BUYER_TYPES = ['Retailer', 'Restaurant / Hospitality', 'Agro-Processor', 'Exporter', 'Wholesaler / Distributor', 'Institution / School', 'Individual Buyer'];
+const EXPERTISE_OPTIONS = ['Crop production', 'Soil health', 'Pest & disease control', 'Irrigation & water management', 'Post-harvest handling', 'Livestock', 'Agribusiness & pricing', 'Farm machinery', 'Organic farming', 'Food safety', 'Other'];
 
 const initialFarmer = {
     farmName: '',
@@ -37,7 +38,13 @@ const initialLogistics = {
     serviceRegions: [] as string[],
 };
 
-export default function RegisterPage() {
+const initialExpert = {
+    expertiseAreas: [] as string[],
+    availabilityNote: '',
+    bio: '',
+};
+
+function RegisterForm() {
     const [formData, setFormData] = useState({
         name: '',
         email: '',
@@ -52,13 +59,24 @@ export default function RegisterPage() {
     const [farmer, setFarmer] = useState(initialFarmer);
     const [buyer, setBuyer] = useState(initialBuyer);
     const [logistics, setLogistics] = useState(initialLogistics);
+    const [expert, setExpert] = useState(initialExpert);
     const [isLoading, setIsLoading] = useState(false);
     const router = useRouter();
+    const searchParams = useSearchParams();
     const login = useAuthStore((state) => state.login);
+
+    useEffect(() => {
+        const role = (searchParams.get('role') || '').toUpperCase();
+        const allowed = new Set(['CUSTOMER', 'FARMER', 'LOGISTICS', 'EXPERT']);
+        if (role && allowed.has(role)) {
+            setFormData((prev) => ({ ...prev, role }));
+        }
+    }, [searchParams]);
 
     const isFarmer = formData.role === 'FARMER';
     const isBuyer = formData.role === 'CUSTOMER';
     const isLogistics = formData.role === 'LOGISTICS';
+    const isExpert = formData.role === 'EXPERT';
 
     const toggle = (list: string[], value: string) => list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
@@ -75,8 +93,11 @@ export default function RegisterPage() {
         if (isLogistics) {
             return Boolean(logistics.businessName.trim() && logistics.vehicleTypes.length > 0 && logistics.serviceRegions.length > 0);
         }
+        if (isExpert) {
+            return Boolean(expert.expertiseAreas.length > 0 && expert.bio.trim().length >= 10);
+        }
         return true;
-    }, [formData, farmer, buyer, logistics, isFarmer, isBuyer, isLogistics]);
+    }, [formData, farmer, buyer, logistics, expert, isFarmer, isBuyer, isLogistics, isExpert]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -120,10 +141,15 @@ export default function RegisterPage() {
                 payload.vehicleTypes = logistics.vehicleTypes;
                 payload.serviceRegions = logistics.serviceRegions;
             }
+            if (isExpert) {
+                payload.expertiseAreas = expert.expertiseAreas;
+                payload.availabilityNote = expert.availabilityNote.trim() || undefined;
+                payload.bio = expert.bio.trim();
+            }
 
             const { data } = await api.post('/auth/register', payload);
             login(data.user, data.token);
-            const roleMsg = isFarmer ? 'Farmer account created!' : isLogistics ? 'Logistics account created!' : 'Buyer account created!';
+            const roleMsg = isFarmer ? 'Farmer account created!' : isLogistics ? 'Logistics account created!' : isExpert ? 'Expert account created!' : 'Buyer account created!';
             toast.success(roleMsg);
             router.push(getDashboardPath(data.user.role));
         } catch (error: any) {
@@ -133,7 +159,7 @@ export default function RegisterPage() {
         }
     };
 
-    const roleLabel = isFarmer ? 'farmer' : isLogistics ? 'logistics partner' : 'buyer';
+    const roleLabel = isFarmer ? 'farmer' : isLogistics ? 'logistics partner' : isExpert ? 'agricultural expert' : 'buyer';
 
     return (
         <div className="auth-container animate-fade-in">
@@ -157,6 +183,10 @@ export default function RegisterPage() {
                         <button type="button" className={`role-btn ${formData.role === 'LOGISTICS' ? 'active' : ''}`} onClick={() => setFormData({ ...formData, role: 'LOGISTICS' })}>
                             <Truck size={24} />
                             <span>Logistics</span>
+                        </button>
+                        <button type="button" className={`role-btn ${formData.role === 'EXPERT' ? 'active' : ''}`} onClick={() => setFormData({ ...formData, role: 'EXPERT' })}>
+                            <GraduationCap size={24} />
+                            <span>Expert</span>
                         </button>
                     </div>
 
@@ -349,6 +379,38 @@ export default function RegisterPage() {
                                 </div>
                             )}
 
+                            {isExpert && (
+                                <div className="auth-form" style={{ gap: '1rem' }}>
+                                    <div className="input-group">
+                                        <label>Areas of expertise *</label>
+                                        <p className="text-muted" style={{ margin: '0 0 0.5rem', fontSize: '0.78rem' }}>Select the topics you can give real advice on.</p>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                            {EXPERTISE_OPTIONS.map((area) => {
+                                                const active = expert.expertiseAreas.includes(area);
+                                                return (
+                                                    <button key={area} type="button" onClick={() => setExpert({ ...expert, expertiseAreas: toggle(expert.expertiseAreas, area) })}
+                                                        style={{ padding: '0.45rem 0.75rem', borderRadius: 999, border: '1px solid', borderColor: active ? '#8b5cf6' : 'rgba(255,255,255,0.12)', background: active ? 'rgba(139,92,246,0.12)' : 'rgba(255,255,255,0.03)', color: active ? '#c4b5fd' : 'var(--text-muted)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}>
+                                                        {active ? '? ' : ''}{area}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Professional bio *</label>
+                                        <textarea className="input-field" rows={4} placeholder="Describe your agricultural background, qualifications, and the kind of advice you offer." value={expert.bio} onChange={e => setExpert({ ...expert, bio: e.target.value })} required={isExpert} style={{ resize: 'vertical', minHeight: 100, padding: '0.85rem 1rem' }} />
+                                        <p className="text-muted" style={{ margin: '0.35rem 0 0', fontSize: '0.75rem' }}>Shown on your public expert profile. Be honest and specific.</p>
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Availability note (optional)</label>
+                                        <input type="text" className="input-field" placeholder="e.g. Weekdays 9am-4pm, replies within 48 hours" value={expert.availabilityNote} onChange={e => setExpert({ ...expert, availabilityNote: e.target.value })} />
+                                    </div>
+                                    <div style={{ padding: '0.85rem 1rem', borderRadius: 10, background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.18)', color: 'var(--text-muted)', fontSize: '0.8rem', lineHeight: 1.6 }}>
+                                        FarmLink does not process payments for advice requests. Requests are recorded so farmers and buyers can contact you and you can respond honestly.
+                                    </div>
+                                </div>
+                            )}
+
                             <label style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', fontSize: '0.9rem', color: 'var(--text-muted)', cursor: 'pointer', marginTop: '1rem' }}>
                                 <input type="checkbox" checked={formData.termsAccepted} onChange={e => setFormData({ ...formData, termsAccepted: e.target.checked })} style={{ marginTop: 3 }} required />
                                 <span>I confirm these details are accurate. *</span>
@@ -365,7 +427,7 @@ export default function RegisterPage() {
                         {isLoading ? 'Creating Account...' : (
                             <>
                                 <UserPlus size={20} />
-                                <span>{isFarmer ? 'Create Farmer Account' : isLogistics ? 'Create Logistics Account' : 'Create Buyer Account'}</span>
+                                <span>{isFarmer ? 'Create Farmer Account' : isLogistics ? 'Create Logistics Account' : isExpert ? 'Create Expert Account' : 'Create Buyer Account'}</span>
                             </>
                         )}
                     </button>
@@ -376,5 +438,13 @@ export default function RegisterPage() {
                 </div>
             </div>
         </div>
+    );
+}
+
+export default function RegisterPage() {
+    return (
+        <Suspense fallback={<div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>Loading...</div>}>
+            <RegisterForm />
+        </Suspense>
     );
 }
