@@ -70,7 +70,7 @@ export class VehicleController {
     static uploadVehicleImage = asyncHandler(async (req: Request, res: Response) => {
         const ownerId = currentUser(req).id;
         const id = req.params.id as string;
-        const file = (req as any).file as Express.Multer.File | undefined;
+        const file = (req as any).file as { path: string } | undefined;
         if (!file) throw badRequest('No image file provided');
 
         const existing = await prisma.vehicle.findUnique({ where: { id } });

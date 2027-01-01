@@ -17,7 +17,7 @@ export class UserController {
     });
 
     static uploadAvatar = asyncHandler(async (req: Request, res: Response) => {
-        const file = (req as any).file as Express.Multer.File | undefined;
+        const file = (req as any).file as { path: string } | undefined;
         if (!file) {
             res.status(400).json({ error: 'No image file provided' });
             return;
