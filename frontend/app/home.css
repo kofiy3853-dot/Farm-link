@@ -93,18 +93,18 @@
 
 .hm-cat-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1rem;
 }
 
 .hm-cat-card {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  gap: 0.85rem;
-  padding: 0.8rem 1rem;
-  border-radius: 14px;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1.25rem 0.9rem;
+  border-radius: 18px;
   text-decoration: none;
   color: var(--text-main);
   background-color: var(--surface-color);
@@ -116,17 +116,17 @@
 .hm-cat-card:hover {
   border-color: rgba(16, 185, 129, 0.5);
   background-color: var(--surface-color-hover);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(16, 185, 129, 0.12);
 }
 
 .hm-cat-media {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.18);
   flex-shrink: 0;
   background: var(--surface-color-hover);
 }
@@ -141,20 +141,6 @@
 
 .hm-cat-card:hover .hm-cat-photo {
   transform: scale(1.06);
-}
-
-.hm-cat-label {
-  font-size: 0.92rem;
-  font-weight: 600;
-  text-align: left;
-  color: var(--text-main);
-  line-height: 1.3;
-}
-
-@media (max-width: 768px) {
-  .hm-cat-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .hm-cat-emblem {

@@ -533,9 +533,9 @@ export default function Home() {
                 className="hm-cat-card"
               >
                 <div className="hm-cat-media" aria-hidden="true">
-                  <CategoryIllustration category={cat.id} size={44} className="hm-cat-photo" />
+                  <CategoryIllustration category={cat.id} size={72} className="hm-cat-photo" />
                 </div>
-                <span className="hm-cat-label">{cat.label}</span>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600, textAlign: 'center', color: 'var(--text-main)' }}>{cat.label}</span>
               </Link>
             ))}
         </div>
