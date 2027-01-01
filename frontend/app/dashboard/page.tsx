@@ -9,7 +9,8 @@ import {
     Plus, Package, Edit, Trash2, Leaf, Wallet, ArrowDownRight, ArrowUpRight,
     ShieldCheck, Landmark, CloudRain, Sun, Wind, Thermometer, Bot, AlertTriangle,
     Send, Users, MapPin, TrendingUp, BarChart2, Settings, Home,
-    ChevronRight, RefreshCw, X, Star, CheckCircle, Clock, Boxes,
+    ChevronRight, RefreshCw, X, Star, CheckCircle, Clock, Boxes, Truck,
+    Zap, Layers, BadgePercent, Timer,
 } from 'lucide-react';import api from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import toast, { Toaster } from 'react-hot-toast';
@@ -21,17 +22,20 @@ import { GHANA_REGIONS } from '@/lib/ghanaRegions';
 import { PRODUCT_CATEGORIES, formatCategory } from '@/lib/productCategories';
 import { useFarmAiChat } from '@/lib/useFarmAiChat';
 import AiMessageContent from '@/components/AiMessageContent';
+import FarmerCustomers from '@/components/FarmerCustomers';
 
 const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b'];
 
 const NAV_TABS = [
     { id: 'OVERVIEW',   label: 'Overview',    icon: Home },
     { id: 'INVENTORY',  label: 'Inventory',   icon: Boxes },
+    { id: 'DEALS',      label: 'Deals',       icon: BadgePercent },
     { id: 'ANALYTICS',  label: 'Analytics',   icon: BarChart2 },
     { id: 'FINANCE',    label: 'Finance',     icon: Wallet },
     { id: 'ADVISORY',   label: 'AI Advisory', icon: Bot },
     { id: 'INSIGHTS',   label: 'Insights',    icon: TrendingUp },
     { id: 'COMMUNITY',  label: 'Community',   icon: Users },
+    { id: 'CUSTOMERS',  label: 'Customers',   icon: Users },
     { id: 'PROFILE',    label: 'Profile',     icon: Settings },
 ];
 
@@ -113,6 +117,18 @@ export default function DashboardPage() {
     const [momoNumber, setMomoNumber]         = useState('');
     const [isWithdrawing, setIsWithdrawing]   = useState(false);
 
+    /* deals */
+    const [dealProductId, setDealProductId]   = useState<string | null>(null);
+    const [dealForm, setDealForm] = useState({
+        flashSalePrice: '',
+        flashSaleEndsAt: '',
+        bulkDiscountPrice: '',
+        bulkDiscountMinMT: '',
+        isPromoted: false,
+        promotedUntil: '',
+    });
+    const [isSavingDeal, setIsSavingDeal]     = useState(false);
+
     /* chat */
     const {
         messages: chatMessages,
@@ -131,7 +147,13 @@ export default function DashboardPage() {
     useEffect(() => {
         if (authLoading) return;
         if (!isAuthenticated) { router.push('/login'); return; }
-        if (user?.role !== 'FARMER') { router.push('/marketplace'); return; }
+        if (user?.role !== 'FARMER') {
+            if (user?.role === 'EXPERT') { router.push('/expert-dashboard'); return; }
+            if (user?.role === 'LOGISTICS') { router.push('/logistics-dashboard'); return; }
+            if (user?.role === 'ADMIN') { router.push('/admin'); return; }
+            router.push('/buyer-dashboard');
+            return;
+        }
         fetchMyProducts();
         if (user) {
             setProfileData({
@@ -209,6 +231,58 @@ export default function DashboardPage() {
             await fetchWallet(); setWithdrawAmount('');
         } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to process withdrawal'); }
         finally { setIsWithdrawing(false); }
+    };
+
+    const openDealModal = (p: any) => {
+        setDealProductId(p.id);
+        setDealForm({
+            flashSalePrice: p.flashSalePrice != null ? String(p.flashSalePrice) : '',
+            flashSaleEndsAt: p.flashSaleEndsAt
+                ? new Date(p.flashSaleEndsAt).toISOString().slice(0, 16)
+                : '',
+            bulkDiscountPrice: p.bulkDiscountPrice != null ? String(p.bulkDiscountPrice) : '',
+            bulkDiscountMinMT: p.bulkDiscountMinMT != null ? String(p.bulkDiscountMinMT) : '',
+            isPromoted: Boolean(p.isPromoted),
+            promotedUntil: p.promotedUntil
+                ? new Date(p.promotedUntil).toISOString().slice(0, 16)
+                : '',
+        });
+    };
+
+    const closeDealModal = () => { setDealProductId(null); };
+
+    const handleSaveDeal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!dealProductId) return;
+        setIsSavingDeal(true);
+        try {
+            const payload: any = {
+                flashSalePrice: dealForm.flashSalePrice !== '' ? parseFloat(dealForm.flashSalePrice) : null,
+                flashSaleEndsAt: dealForm.flashSaleEndsAt || null,
+                bulkDiscountPrice: dealForm.bulkDiscountPrice !== '' ? parseFloat(dealForm.bulkDiscountPrice) : null,
+                bulkDiscountMinMT: dealForm.bulkDiscountMinMT !== '' ? parseFloat(dealForm.bulkDiscountMinMT) : null,
+                isPromoted: dealForm.isPromoted,
+                promotedUntil: dealForm.promotedUntil || null,
+            };
+            const r = await api.put(`/products/${dealProductId}`, payload);
+            setProducts(ps => ps.map(p => p.id === dealProductId ? { ...p, ...r.data } : p));
+            toast.success('Deal settings saved!');
+            closeDealModal();
+        } catch (e: any) { toast.error(e.response?.data?.error || 'Failed to save deal'); }
+        finally { setIsSavingDeal(false); }
+    };
+
+    const clearDeal = async (productId: string) => {
+        if (!window.confirm('Remove all deal settings from this product?')) return;
+        try {
+            const r = await api.put(`/products/${productId}`, {
+                flashSalePrice: null, flashSaleEndsAt: null,
+                bulkDiscountPrice: null, bulkDiscountMinMT: null,
+                isPromoted: false, promotedUntil: null,
+            });
+            setProducts(ps => ps.map(p => p.id === productId ? { ...p, ...r.data } : p));
+            toast.success('Deal removed');
+        } catch { toast.error('Failed to clear deal'); }
     };
 
     const handleSendChat = (e: React.FormEvent) => {
@@ -456,13 +530,29 @@ export default function DashboardPage() {
                     </nav>
 
                     {/* Quick action */}
-                    <div style={{ padding: '0 0.75rem' }}>
+                    <div style={{ padding: '0 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                         <button
                             className="btn-primary"
                             style={{ width: '100%', gap: '0.5rem', fontSize: '0.85rem', padding: '0.65rem' }}
                             onClick={() => setIsModalOpen(true)}
                         >
                             <Plus size={16} /> New Listing
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ width: '100%', gap: '0.5rem', fontSize: '0.82rem', padding: '0.6rem' }}
+                            onClick={() => router.push('/logistics/request')}
+                        >
+                            <Truck size={15} color="#10b981" /> Request Transport
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ width: '100%', gap: '0.5rem', fontSize: '0.82rem', padding: '0.6rem' }}
+                            onClick={() => router.push('/logistics/deliveries')}
+                        >
+                            <Package size={15} color="#34d399" /> My Deliveries
                         </button>
                     </div>
                 </aside>
@@ -625,6 +715,259 @@ export default function DashboardPage() {
                                 ))}
                             </div>
                         )}
+                    </div>
+                )}
+
+                {/* ───── DEALS ───── */}
+                {activeTab === 'DEALS' && (
+                    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        <SectionHead
+                            title="Deals & Promotions"
+                            action={
+                                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                    Set flash sales, bulk discounts, or promote listings
+                                </span>
+                            }
+                        />
+
+                        {/* Info strip */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: '1rem' }}>
+                            {[
+                                { icon: <Zap size={16} color="#f87171" />, title: 'Flash Sale', desc: 'Time-limited price cut. Expiry triggers a buyer countdown timer.' },
+                                { icon: <Layers size={16} color="#60a5fa" />, title: 'Bulk Discount', desc: 'Lower per-MT price for orders above a minimum quantity.' },
+                                { icon: <Star size={16} color="#a78bfa" />, title: 'Promote Listing', desc: 'Pin your listing to the Featured section on the Deals page.' },
+                            ].map((item, i) => (
+                                <div key={i} style={{ display: 'flex', gap: '0.75rem', padding: '0.9rem 1rem', borderRadius: '12px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                                    <div style={{ marginTop: 2, flexShrink: 0 }}>{item.icon}</div>
+                                    <div>
+                                        <p style={{ fontWeight: 700, fontSize: '0.82rem', margin: '0 0 0.2rem', color: 'var(--text-main)' }}>{item.title}</p>
+                                        <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>{item.desc}</p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        {products.length === 0 ? (
+                            <div style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--text-muted)', background: 'rgba(255,255,255,0.02)', borderRadius: '16px', border: '1px dashed rgba(255,255,255,0.1)' }}>
+                                <BadgePercent size={44} style={{ margin: '0 auto 1rem', opacity: 0.3, display: 'block' }} />
+                                <p style={{ marginBottom: '1rem' }}>You have no products to run deals on.</p>
+                                <button className="btn-primary" onClick={() => { setActiveTab('INVENTORY'); setIsModalOpen(true); }} style={{ gap: '0.5rem' }}>
+                                    <Plus size={15} /> Add a Listing First
+                                </button>
+                            </div>
+                        ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                {products.map(p => {
+                                    const hasFlash   = p.flashSalePrice != null;
+                                    const hasBulk    = p.bulkDiscountPrice != null;
+                                    const hasPromo   = p.isPromoted;
+                                    const hasAnyDeal = hasFlash || hasBulk || hasPromo;
+                                    const flashExpired = hasFlash && p.flashSaleEndsAt && new Date(p.flashSaleEndsAt) <= new Date();
+
+                                    return (
+                                        <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1rem 1.25rem', borderRadius: '14px', background: 'rgba(255,255,255,0.02)', border: `1px solid ${hasAnyDeal ? 'rgba(251,191,36,0.2)' : 'rgba(255,255,255,0.06)'}` }}>
+                                            {p.imageUrls?.[0] ? (
+                                                <img src={getProxiedUrl(p.imageUrls[0])} alt={p.name} style={{ width: 52, height: 52, borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }} />
+                                            ) : (
+                                                <div style={{ width: 52, height: 52, borderRadius: '10px', background: 'rgba(16,185,129,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                    <Leaf size={20} color="var(--primary-color)" />
+                                                </div>
+                                            )}
+
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <p style={{ fontWeight: 700, fontSize: '0.9rem', margin: '0 0 0.3rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</p>
+                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                                                    {hasFlash && (
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: '5px', background: flashExpired ? 'rgba(239,68,68,0.1)' : 'rgba(239,68,68,0.15)', color: flashExpired ? '#9ca3af' : '#fca5a5', textTransform: 'uppercase' }}>
+                                                            <Zap size={10} /> Flash {flashExpired ? '(expired)' : `GH₵${p.flashSalePrice?.toLocaleString()}`}
+                                                        </span>
+                                                    )}
+                                                    {hasBulk && (
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: '5px', background: 'rgba(59,130,246,0.12)', color: '#93c5fd', textTransform: 'uppercase' }}>
+                                                            <Layers size={10} /> Bulk ≥{p.bulkDiscountMinMT} MT @ GH₵{p.bulkDiscountPrice?.toLocaleString()}
+                                                        </span>
+                                                    )}
+                                                    {hasPromo && (
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: '5px', background: 'rgba(139,92,246,0.12)', color: '#c4b5fd', textTransform: 'uppercase' }}>
+                                                            <Star size={10} /> Featured
+                                                        </span>
+                                                    )}
+                                                    {!hasAnyDeal && (
+                                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>No active deal</span>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <div style={{ textAlign: 'right', flexShrink: 0, marginRight: '0.5rem' }}>
+                                                <p style={{ fontWeight: 700, color: 'var(--primary-color)', fontSize: '0.875rem', margin: 0 }}>GH₵ {p.price?.toLocaleString()}</p>
+                                                <p style={{ fontSize: '0.68rem', color: 'var(--text-muted)', margin: 0 }}>base price</p>
+                                            </div>
+
+                                            <div style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
+                                                <button
+                                                    onClick={() => openDealModal(p)}
+                                                    style={{ fontSize: '0.78rem', padding: '6px 12px', borderRadius: '9px', border: '1px solid rgba(251,191,36,0.3)', background: 'rgba(251,191,36,0.07)', color: '#fcd34d', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}
+                                                >
+                                                    <BadgePercent size={13} /> {hasAnyDeal ? 'Edit Deal' : 'Add Deal'}
+                                                </button>
+                                                {hasAnyDeal && (
+                                                    <button
+                                                        onClick={() => clearDeal(p.id)}
+                                                        style={{ width: 34, height: 34, borderRadius: '9px', border: '1px solid rgba(239,68,68,0.2)', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ef4444' }}
+                                                        title="Remove all deals"
+                                                    >
+                                                        <X size={14} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* ── Deal edit modal ── */}
+                        {dealProductId && (() => {
+                            const p = products.find(x => x.id === dealProductId);
+                            if (!p) return null;
+                            return (
+                                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+                                    <div style={{ background: '#151a18', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '20px', width: '100%', maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto', padding: '1.75rem' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                                <BadgePercent size={18} color="#fbbf24" />
+                                                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>Deal Settings — {p.name}</h3>
+                                            </div>
+                                            <button onClick={closeDealModal} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}>
+                                                <X size={20} />
+                                            </button>
+                                        </div>
+
+                                        <form onSubmit={handleSaveDeal} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                                            {/* Flash sale */}
+                                            <div style={{ padding: '1rem', borderRadius: '12px', background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.9rem' }}>
+                                                    <Zap size={14} color="#f87171" />
+                                                    <p style={{ fontWeight: 700, fontSize: '0.85rem', margin: 0 }}>Flash Sale</p>
+                                                </div>
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                                                    <div>
+                                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                                                            Sale Price (GH₵) <span style={{ color: 'var(--text-muted)' }}>— leave blank to disable</span>
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            className="input-field"
+                                                            placeholder={`< ${p.price}`}
+                                                            value={dealForm.flashSalePrice}
+                                                            min={0}
+                                                            max={p.price - 0.01}
+                                                            step="0.01"
+                                                            onChange={e => setDealForm(f => ({ ...f, flashSalePrice: e.target.value }))}
+                                                            style={{ padding: '9px 12px', fontSize: '0.88rem', width: '100%' }}
+                                                            title="Flash sale price"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                                                            <Timer size={11} style={{ verticalAlign: 'middle' }} /> Ends At
+                                                        </label>
+                                                        <input
+                                                            type="datetime-local"
+                                                            className="input-field"
+                                                            value={dealForm.flashSaleEndsAt}
+                                                            min={new Date().toISOString().slice(0, 16)}
+                                                            onChange={e => setDealForm(f => ({ ...f, flashSaleEndsAt: e.target.value }))}
+                                                            style={{ padding: '9px 12px', fontSize: '0.88rem', width: '100%' }}
+                                                            title="Flash sale end time"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Bulk discount */}
+                                            <div style={{ padding: '1rem', borderRadius: '12px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.9rem' }}>
+                                                    <Layers size={14} color="#60a5fa" />
+                                                    <p style={{ fontWeight: 700, fontSize: '0.85rem', margin: 0 }}>Bulk Discount</p>
+                                                </div>
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                                                    <div>
+                                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Min. Order (MT)</label>
+                                                        <input
+                                                            type="number"
+                                                            className="input-field"
+                                                            placeholder="e.g. 50"
+                                                            value={dealForm.bulkDiscountMinMT}
+                                                            min={1}
+                                                            onChange={e => setDealForm(f => ({ ...f, bulkDiscountMinMT: e.target.value }))}
+                                                            style={{ padding: '9px 12px', fontSize: '0.88rem', width: '100%' }}
+                                                            title="Minimum MT for bulk price"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Bulk Price (GH₵/MT)</label>
+                                                        <input
+                                                            type="number"
+                                                            className="input-field"
+                                                            placeholder={`< ${p.price}`}
+                                                            value={dealForm.bulkDiscountPrice}
+                                                            min={0}
+                                                            max={p.price - 0.01}
+                                                            step="0.01"
+                                                            onChange={e => setDealForm(f => ({ ...f, bulkDiscountPrice: e.target.value }))}
+                                                            style={{ padding: '9px 12px', fontSize: '0.88rem', width: '100%' }}
+                                                            title="Bulk discount price"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Promote */}
+                                            <div style={{ padding: '1rem', borderRadius: '12px', background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.15)' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.9rem' }}>
+                                                    <Star size={14} color="#a78bfa" />
+                                                    <p style={{ fontWeight: 700, fontSize: '0.85rem', margin: 0 }}>Featured Listing</p>
+                                                </div>
+                                                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', marginBottom: '0.75rem' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={dealForm.isPromoted}
+                                                        onChange={e => setDealForm(f => ({ ...f, isPromoted: e.target.checked }))}
+                                                        style={{ width: 16, height: 16, accentColor: '#a78bfa' }}
+                                                        title="Pin to Featured"
+                                                    />
+                                                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Pin to Featured section</span>
+                                                </label>
+                                                {dealForm.isPromoted && (
+                                                    <div>
+                                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                                                            Promoted Until <span style={{ color: 'var(--text-muted)' }}>— blank = indefinite</span>
+                                                        </label>
+                                                        <input
+                                                            type="datetime-local"
+                                                            className="input-field"
+                                                            value={dealForm.promotedUntil}
+                                                            min={new Date().toISOString().slice(0, 16)}
+                                                            onChange={e => setDealForm(f => ({ ...f, promotedUntil: e.target.value }))}
+                                                            style={{ padding: '9px 12px', fontSize: '0.88rem', width: '100%' }}
+                                                            title="Promotion end date"
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            <div style={{ display: 'flex', gap: '0.75rem' }}>
+                                                <button type="button" onClick={closeDealModal} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
+                                                <button type="submit" className="btn-primary" style={{ flex: 2, gap: '0.5rem' }} disabled={isSavingDeal}>
+                                                    {isSavingDeal ? 'Saving...' : <><BadgePercent size={15} /> Save Deal</>}
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            );
+                        })()}
                     </div>
                 )}
 
@@ -990,8 +1333,28 @@ export default function DashboardPage() {
                                 posting here right now — when hubs launch, they&rsquo;ll appear in this list.
                             </p>
                         </div>
+
+                        {/* Customer records from real orders */}
+                        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                                <Users size={16} color="var(--primary-color)" />
+                                <p style={{ fontWeight: 700, fontSize: '0.875rem', margin: 0 }}>Manage Customers</p>
+                            </div>
+                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.6 }}>
+                                View buyer profiles and purchase history built only from orders placed on your listings — search by name, business or region.
+                            </p>
+                            <button
+                                onClick={() => setActiveTab('CUSTOMERS')}
+                                style={{ marginTop: '0.5rem', padding: '0.7rem 1rem', borderRadius: '10px', border: 'none', background: 'var(--primary-color)', color: '#fff', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', width: '100%' }}
+                            >
+                                Manage Customers
+                            </button>
+                        </div>
                     </div>
                 )}
+
+                {/* ───── CUSTOMERS ───── */}
+                {activeTab === 'CUSTOMERS' && <FarmerCustomers />}
 
                 {/* ───── PROFILE ───── */}
                 {activeTab === 'PROFILE' && (

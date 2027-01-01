@@ -65,18 +65,18 @@
 - Frontend: Next.js (TypeScript) role dashboards.
 - Backend: Express/TypeScript REST API + Socket.IO.
 - Database: MongoDB via Prisma.
-- Modules: auth, products, orders, wallet, logistics, chat, disputes, admin.
+- Modules: auth, products, orders, wallet, logistics, chat, disputes, CRM, reviews, admin.
 
 *Visual:* architecture block diagram.
 
 ---
 
 ## Slide 8 — Key Features (Prototype)
-- Farmer: profile + product listing management.
+- Farmer: profile + product listing management + customer records from real orders.
 - Buyer: search/filter marketplace, product detail, checkout, order tracking.
 - Wallet escrow (sandbox ledger) for in-platform payments.
 - Logistics: route assignment and driver-reported status updates.
-- Messaging/offers, disputes, admin settings.
+- Messaging/offers, per-product buyer reviews, disputes, admin settings.
 
 *Visual:* screenshots collage.
 
@@ -95,7 +95,7 @@
 - Backend TypeScript compile: PASS.
 - Frontend TypeScript compile: PASS.
 - Chat/offer regression: 13/14 passes (1 intermittent ack timeout; state persisted).
-- Integrity fixes: removed fake payment claims, fake coordinates, default 5.0 ratings, invented health score.
+- Integrity fixes: removed fake payment claims, fake coordinates, default 5.0 ratings, invented health score; added real per-product buyer reviews (no seeded reviews).
 - Fieldwork: instruments ready; results to be inserted after data collection.
 
 ---
@@ -110,14 +110,14 @@
 ## Slide 12 — Limitations
 - No live payment provider (sandbox wallet only).
 - No live GPS/geocoding (driver-reported updates).
-- No production KYC/rating collection.
+- No production KYC; in-prototype reviews are not payment-provider verified.
 - Primary fieldwork pending (templates provided, no fabricated data).
 
 ---
 
 ## Slide 13 — Conclusion & Recommendations
 - FarmLink demonstrates a viable digital farm-to-buyer workflow for Ghana.
-- Next steps: integrate MoMo/bank payments, geocoding, pilot study, verified reviews, security/governance.
+- Next steps: integrate MoMo/bank payments, geocoding, pilot study, payment-verified reviews, security/governance.
 - Potential impact: better market access, transparency, and transaction records.
 
 ---

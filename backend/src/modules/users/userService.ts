@@ -31,8 +31,11 @@ const PRIVATE_PROFILE_SELECT = {
     fleetSize: true,
     vehicleTypes: true,
     serviceRegions: true,
+    cargoCategories: true,
     deliverySuccessRate: true,
     insuranceVerified: true,
+    expertiseAreas: true,
+    availabilityNote: true,
 } as const;
 
 export interface UpdateUserInput {
@@ -58,6 +61,9 @@ export interface UpdateUserInput {
     fleetSize?: number;
     vehicleTypes?: unknown;
     serviceRegions?: unknown;
+    cargoCategories?: unknown;
+    expertiseAreas?: unknown;
+    availabilityNote?: string;
 }
 
 export class UserService {
@@ -98,6 +104,9 @@ export class UserService {
                 ...(data.fleetSize !== undefined ? { fleetSize: data.fleetSize } : {}),
                 ...(data.vehicleTypes !== undefined ? { vehicleTypes: data.vehicleTypes as never } : {}),
                 ...(data.serviceRegions !== undefined ? { serviceRegions: data.serviceRegions as never } : {}),
+                ...(data.cargoCategories !== undefined ? { cargoCategories: data.cargoCategories as never } : {}),
+                ...(data.expertiseAreas !== undefined ? { expertiseAreas: data.expertiseAreas as never } : {}),
+                ...(data.availabilityNote !== undefined ? { availabilityNote: data.availabilityNote } : {}),
             },
             select: PRIVATE_PROFILE_SELECT,
         });
@@ -134,6 +143,27 @@ export class UserService {
                 district: true,
                 community: true,
                 bio: true,
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+        });
+    }
+
+    static async getExperts() {
+        return prisma.user.findMany({
+            where: { role: 'EXPERT' },
+            select: {
+                id: true,
+                name: true,
+                createdAt: true,
+                isVerified: true,
+                avatarUrl: true,
+                region: true,
+                district: true,
+                community: true,
+                bio: true,
+                expertiseAreas: true,
+                availabilityNote: true,
             },
             orderBy: { createdAt: 'desc' },
             take: 200,

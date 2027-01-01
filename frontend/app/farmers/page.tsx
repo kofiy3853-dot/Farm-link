@@ -55,9 +55,14 @@ export default function FarmersPage() {
                                 border: '2px solid rgba(16, 185, 129, 0.3)',
                                 fontSize: '2.5rem',
                                 fontWeight: 'bold',
-                                color: 'var(--primary-color)'
+                                color: 'var(--primary-color)',
+                                overflow: 'hidden',
                             }}>
-                                {farmer.name.charAt(0).toUpperCase()}
+                                {farmer.avatarUrl ? (
+                                    <img src={farmer.avatarUrl} alt={farmer.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                ) : (
+                                    farmer.name.charAt(0).toUpperCase()
+                                )}
                             </div>
 
                             <h3 style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.5rem' }}>

@@ -5,6 +5,7 @@ import { validateBody, validateParams } from '../../middlewares/validationMiddle
 import {
     announcementSchema,
     objectIdParamsSchema,
+    reviewTransporterApplicationSchema,
     updateUserRoleSchema,
 } from '../../utils/validators.js';
 
@@ -29,6 +30,13 @@ router.delete('/products/:id', validateParams(objectIdParamsSchema), AdminContro
 
 router.get('/finance', AdminController.getFinanceStats);
 router.get('/logistics', AdminController.getLogisticsStats);
+router.get('/transporter-applications', AdminController.listTransporterApplications);
+router.put(
+    '/transporter-applications/:id/review',
+    validateParams(objectIdParamsSchema),
+    validateBody(reviewTransporterApplicationSchema),
+    AdminController.reviewTransporterApplication
+);
 router.get('/compliance', AdminController.getComplianceStats);
 router.get('/analytics', AdminController.getAnalytics);
 router.get('/communications', AdminController.getCommunications);

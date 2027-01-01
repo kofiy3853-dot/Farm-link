@@ -47,6 +47,11 @@ export class UserController {
         res.json(farmers);
     });
 
+    static getExperts = asyncHandler(async (_req: Request, res: Response) => {
+        const experts = await UserService.getExperts();
+        res.json(experts);
+    });
+
     static getFarmerAnalytics = asyncHandler(async (req: Request, res: Response) => {
         const analytics = await UserService.getFarmerAnalytics(currentUser(req).id);
         res.json(analytics);

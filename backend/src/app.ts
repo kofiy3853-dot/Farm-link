@@ -20,6 +20,11 @@ import vehicleRoutes from './modules/vehicles/vehicleRoutes.js';
 import warehouseRoutes from './modules/warehouses/warehouseRoutes.js';
 import insightsRoutes from './modules/insights/insightsRoutes.js';
 import agricNewsRoutes from './modules/agric-news/agricNewsRoutes.js';
+import wishlistRoutes from './modules/wishlist/wishlistRoutes.js';
+import reviewRoutes from './modules/reviews/reviewRoutes.js';
+import adviceRoutes from './modules/advice/adviceRoutes.js';
+import customerRoutes from './modules/crm/customerRoutes.js';
+import marketPriceRoutes from './modules/market-prices/marketPriceRoutes.js';
 import healthRoutes from './routes/health.js';
 
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
@@ -105,6 +110,11 @@ app.use('/api/vehicles', vehicleRoutes);
 app.use('/api/warehouses', warehouseRoutes);
 app.use('/api/insights', insightsRoutes);
 app.use('/api/agric-news', agricNewsRoutes);
+app.use('/api/wishlist', wishlistRoutes);
+app.use('/api/market-prices', marketPriceRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/crm', customerRoutes);
+app.use('/api/advice', adviceRoutes);
 
 app.get('/', (_req, res) => {
     res.json({ success: true, data: { service: 'FarmLink API', status: 'running' } });

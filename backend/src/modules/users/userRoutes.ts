@@ -26,6 +26,7 @@ router.get('/analytics/buyer', authenticate, requireRole([Role.CUSTOMER]), UserC
 
 // Public directory
 router.get('/farmers', UserController.getFarmers);
+router.get('/experts', UserController.getExperts);
 
 // Public profile by id (declared last)
 router.get('/:id', validateParams(objectIdParamsSchema), UserController.getUserById);

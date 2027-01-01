@@ -3,23 +3,24 @@
 
 import { useState, useMemo } from 'react';
 import {
-    Calculator, TrendingUp, TrendingDown, Leaf, Package,
+    Calculator, TrendingUp, TrendingDown, Package,
     AlertTriangle, ChevronDown, ChevronUp,
     Sprout, Coins, BarChart2, RefreshCw, CheckCircle,
 } from 'lucide-react';
 import api from '@/lib/api';
 import toast, { Toaster } from 'react-hot-toast';
+import { CropIllustration } from '@/components/AgriIllustrations';
 
 /* ── crop catalogue ──────────────────────────────────────────── */
 const CROPS = [
-    { value: 'Maize',    emoji: '🌽', label: 'Maize',    desc: 'Main season cereal'       },
-    { value: 'Cassava',  emoji: '🌿', label: 'Cassava',  desc: 'Year-round root crop'      },
-    { value: 'Rice',     emoji: '🌾', label: 'Rice',     desc: 'High-demand staple'        },
-    { value: 'Soybeans', emoji: '🫘', label: 'Soybeans', desc: 'Export-grade legume'       },
-    { value: 'Cocoa',    emoji: '🍫', label: 'Cocoa',    desc: 'Premium export commodity'  },
-    { value: 'Tomato',   emoji: '🍅', label: 'Tomato',   desc: 'High-value vegetable'      },
-    { value: 'Yam',      emoji: '🍠', label: 'Yam',      desc: "Ghana's iconic root crop"  },
-    { value: 'Plantain', emoji: '🍌', label: 'Plantain', desc: 'Year-round demand'         },
+    { value: 'Maize',    label: 'Maize',    desc: 'Main season cereal'       },
+    { value: 'Cassava',  label: 'Cassava',  desc: 'Year-round root crop'      },
+    { value: 'Rice',     label: 'Rice',     desc: 'High-demand staple'        },
+    { value: 'Soybeans', label: 'Soybeans', desc: 'Export-grade legume'       },
+    { value: 'Cocoa',    label: 'Cocoa',    desc: 'Premium export commodity'  },
+    { value: 'Tomato',   label: 'Tomato',   desc: 'High-value vegetable'      },
+    { value: 'Yam',      label: 'Yam',      desc: "Ghana's iconic root crop"  },
+    { value: 'Plantain', label: 'Plantain', desc: 'Year-round demand'         },
 ];
 
 /* ── cost categories ─────────────────────────────────────────── */
@@ -178,7 +179,7 @@ export default function ProfitEstimator() {
                                         outline: crop === c.value ? '1.5px solid var(--primary-color)' : '1.5px solid transparent',
                                         transition: 'all 0.15s',
                                     }}>
-                                    <span style={{ fontSize: '1.4rem', lineHeight: 1 }}>{c.emoji}</span>
+                                    <CropIllustration crop={c.value} size={28} />
                                     <span style={{ fontSize: '0.62rem', fontWeight: 700, color: crop === c.value ? 'var(--primary-color)' : 'var(--text-muted)' }}>{c.label}</span>
                                 </button>
                             ))}
@@ -283,13 +284,13 @@ export default function ProfitEstimator() {
                             {/* Hint cards */}
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: '0.75rem', width: '100%', maxWidth: 320 }}>
                                 {[
-                                    { icon: '🌽', text: '8 crops supported' },
-                                    { icon: '📊', text: 'Live market prices' },
-                                    { icon: '📊', text: 'Live market average' },
-                                    { icon: '📈', text: 'ROI & net profit' },
+                                    { icon: <Sprout size={14} color="var(--primary-color)" />, text: '8 crops supported' },
+                                    { icon: <BarChart2 size={14} color="#3b82f6" />, text: 'Live market prices' },
+                                    { icon: <Coins size={14} color="#f59e0b" />, text: 'Live market average' },
+                                    { icon: <TrendingUp size={14} color="#10b981" />, text: 'ROI & net profit' },
                                 ].map(h => (
                                     <div key={h.text} style={{ padding: '0.65rem', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                        <span>{h.icon}</span> {h.text}
+                                        {h.icon} {h.text}
                                     </div>
                                 ))}
                             </div>
@@ -300,8 +301,8 @@ export default function ProfitEstimator() {
 
                             {/* Header */}
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                    <span style={{ fontSize: '1.4rem' }}>{selectedCrop.emoji}</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                    <CropIllustration crop={selectedCrop.value} size={30} />
                                     <div>
                                         <p style={{ fontWeight: 800, fontSize: '1rem', margin: 0 }}>Projection: {result.crop}</p>
                                         <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: 0 }}>Based on {acres} acres · {fmt(totalYieldKg)} kg total yield</p>

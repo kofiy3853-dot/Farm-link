@@ -15,20 +15,20 @@ export default function AdminAnalyticsPage() {
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        fetchAnalyticsData();
+        let alive = true;
+        api.get('/admin/analytics')
+            .then((response) => {
+                if (alive) setAnalyticsData(response.data);
+            })
+            .catch(() => {
+                console.error('Failed to fetch analytics stats');
+                if (alive) toast.error('Failed to load analytics platform');
+            })
+            .finally(() => {
+                if (alive) setIsLoading(false);
+            });
+        return () => { alive = false; };
     }, []);
-
-    const fetchAnalyticsData = async () => {
-        try {
-            const response = await api.get('/admin/analytics');
-            setAnalyticsData(response.data);
-        } catch {
-            console.error('Failed to fetch analytics stats');
-            toast.error('Failed to load analytics platform');
-        } finally {
-            setIsLoading(false);
-        }
-    };
 
     if (isLoading) {
         return (
@@ -65,7 +65,7 @@ export default function AdminAnalyticsPage() {
                 </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(500px, 1fr))', gap: '2rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '2rem' }}>
                 {/* Revenue Trend Chart */}
                 <div className="glass-card" style={{ padding: '1.5rem', height: '400px', display: 'flex', flexDirection: 'column' }}>
                     <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

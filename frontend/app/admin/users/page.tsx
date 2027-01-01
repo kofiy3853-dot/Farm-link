@@ -113,7 +113,7 @@ export default function AdminUsersPage() {
                                                 style={{
                                                     backgroundColor: 'rgba(255,255,255,0.05)',
                                                     border: '1px solid var(--border-color)',
-                                                    color: user.role === 'ADMIN' ? '#ef4444' : user.role === 'FARMER' ? 'var(--primary-color)' : 'var(--text-main)',
+                                                    color: user.role === 'ADMIN' ? '#ef4444' : user.role === 'FARMER' ? 'var(--primary-color)' : user.role === 'EXPERT' ? '#8b5cf6' : 'var(--text-main)',
                                                     padding: '6px 12px',
                                                     borderRadius: '6px',
                                                     fontWeight: 600,
@@ -124,6 +124,7 @@ export default function AdminUsersPage() {
                                                 <option value="CUSTOMER">Customer</option>
                                                 <option value="FARMER">Farmer</option>
                                                 <option value="LOGISTICS">Logistics</option>
+                                                <option value="EXPERT">Expert</option>
                                                 <option value="ADMIN">Admin</option>
                                             </select>
                                         </td>

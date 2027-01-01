@@ -92,13 +92,13 @@ For farmers, FarmLink offers a channel to present produce directly to buyers wit
 
 ### 1.6 Scope and limitations
 
-The scope includes a web prototype with authentication, role-based dashboards, marketplace listing/discovery, checkout and orders, wallet escrow for in-platform payments, logistics route management, in-app messaging, disputes, and admin settings.
+The scope includes a web prototype with authentication, role-based dashboards, marketplace listing/discovery, checkout and orders, wallet escrow for in-platform payments, logistics route management, in-app messaging, farmer-side customer relationship records, per-product buyer reviews, disputes, and admin settings.
 
 Limitations are stated honestly:
 - No live Mobile Money or bank payment API is integrated; the wallet is a sandbox ledger for prototype demonstration.
 - No automatic geocoding/GPS device integration; delivery coordinates are not fabricated and route updates are driver-reported.
 - No production identity-verification provider is integrated.
-- Ratings/reviews are not yet collected from real transactions.
+- Per-product buyer reviews are implemented, but no real reviews have been collected in the prototype to date; "Verified purchase" is derived from delivered/completed orders rather than an external payment provider.
 - Fieldwork findings are pending where marked `[USER FIELDWORK FINDING ? TO BE COMPLETED]`.
 
 ### 1.7 Organisation of the report
@@ -244,6 +244,8 @@ This chapter presents the design and implementation of the FarmLink prototype. I
 | FR9 | Users can raise disputes | Implemented |
 | FR10 | Admin can manage settings/users/listings/oversight | Implemented (selected controls) |
 | FR11 | System displays market/news insights | Implemented (limited/conditional) |
+| FR12 | Buyers submit per-product ratings/reviews; average computed from real reviews | Implemented (no seeded reviews) |
+| FR13 | Farmers view buyer profiles, search customers and inspect purchase history | Implemented (derived from own real orders) |
 
 #### 4.2.2 Non-functional requirements
 
@@ -271,8 +273,8 @@ Supporting components include Socket.IO for real-time chat/notifications and opt
 
 | Actor | Main use cases |
 |---|---|
-| Farmer | Register, manage profile, list produce, receive orders, chat, view wallet |
-| Buyer | Register, browse products, checkout, track orders, chat, dispute |
+| Farmer | Register, manage profile, list produce, receive orders, manage customer records, chat, view wallet |
+| Buyer | Register, browse products, checkout, track orders, chat, rate/review products, dispute |
 | Logistics | Accept/update delivery routes, report location/status |
 | Admin | Review users/listings, manage settings, monitor ecosystem |
 
@@ -287,6 +289,7 @@ The Prisma schema models the core domain. Key entities:
 - **Transaction** ? wallet ledger entries (deposit/escrow hold/release/refund/withdrawal).
 - **Conversation/ConversationMessage** ? chat and offer messages.
 - **Dispute** ? order-linked dispute records.
+- **ProductReview** ? buyer, product, 1?5 rating, optional comment, unique per buyer/product; average and distribution computed from stored reviews.
 - **PlatformSettings** ? admin-controlled configuration.
 
 ### 4.6 Module implementation
@@ -354,6 +357,9 @@ The following checks were executed on the working prototype in this workspace:
 | Chat/offer regression script (`node frontend/testChat.mjs`) | 13/14 PASS (intermittent timeout) | One `decline ack` timed out in observed runs; decline persistence and notification event passed. |
 | Delivery route fake-coordinate cleanup | PASS | Cleanup script reported `Cleaned 0 delivery route(s)`; route creation now stores null coordinates. |
 | Rating default cleanup | PASS | User rating reset script: 6 users updated; `farmerRating` reset: 7 users updated. |
+| Per-product review API smoke test | PASS | GET empty summary (`averageRating: null`), POST create/update, computed average & distribution, buyer-only role check (403 for farmer), rating range check (400), DELETE cleanup; no reviews remain in DB. |
+| Farmer CRM endpoint + UI check | PASS | `GET /api/crm/customers` returned 1 buyer / 4 real orders / GHS 4,830 for the test farmer; search filter, >100-char query rejection (400) and customer role denial (403) verified; dashboard Customers tab rendered buyer profile and expandable order history with 0 console errors. |
+| Frontend production build (`npm run build`) | PASS | Next.js 16.4.6 Turbopack compiled and generated all 47 static/dynamic pages. |
 | Admin/platform settings sanity | Previously verified | Admin finance reads configured `platformFee` (5%?7%?5% test recorded in prior session notes). |
 
 ### 5.4 Objective-by-objective evaluation
@@ -380,7 +386,8 @@ The results also show the gap between a working prototype and a production deplo
 - No real MoMo/bank settlement API.
 - No real GPS/geocoding; driver-reported locations only.
 - No real KYC provider.
-- No collected real ratings/reviews.
+- No buyer-submitted reviews collected yet (the review system is implemented and live, with an honest "No reviews yet" state).
+- Farmer customer records only include buyers with real orders on that farmer's listings; there is no imported CRM, external contact database, or predicted buyer credit/score.
 - Primary fieldwork not yet executed (instruments provided).
 - Chat regression has an intermittent ack timeout in test runs; core state changes still persisted in observed runs.
 
@@ -403,7 +410,7 @@ The project contributes a practical, role-aware prototype and a documented engin
 1. **Integrate a real payment provider** (Mobile Money/bank) with server-side verification and reconciliation.
 2. **Add geocoding/GPS** for pickup/dropoff and opt-in driver live location with consent.
 3. **Pilot with real users** using the included questionnaire/interview/observation instruments and report measured outcomes.
-4. **Implement verified ratings/reviews** only from completed transactions.
+4. **Strengthen review integrity** by tying review eligibility to verified payment settlement and adding moderation/reporting once a real payment provider is connected.
 5. **Strengthen security and governance**: audit logs, dispute SLAs, privacy policy, and production KYC flow.
 6. **Improve accessibility and localisation**: local languages, low-data mode, and USSD/SMS fallbacks for low-connectivity farmers.
 7. **Evaluate performance and scalability** under realistic load and multi-region data.

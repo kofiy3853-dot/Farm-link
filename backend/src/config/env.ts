@@ -72,6 +72,10 @@ export const env = {
     // The agric-news fetcher currently uses mock articles; do not seed fake news
     // in production unless explicitly enabled.
     newsFetchEnabled: (readString('NEWS_FETCH_ENABLED') ?? (isProduction ? 'false' : 'true')) === 'true',
+    // Optional external wholesale market data feed (e.g., Esoko, MoFA, or regional exchange JSON API).
+    wholesaleFeedUrl: readString('WHOLESALE_MARKET_FEED_URL'),
+    wholesaleFeedApiKey: readString('WHOLESALE_MARKET_FEED_API_KEY'),
+    wholesaleFeedName: readString('WHOLESALE_MARKET_FEED_NAME') ?? 'External Wholesale Feed',
     cloudinary: {
         cloudName: readString('CLOUDINARY_CLOUD_NAME') ?? readString('CLOUD_NAME'),
         apiKey: readString('CLOUDINARY_API_KEY') ?? readString('API_KEY'),

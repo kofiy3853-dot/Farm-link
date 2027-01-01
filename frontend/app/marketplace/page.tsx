@@ -8,14 +8,19 @@ import Image from 'next/image';
 import {
   Search, ShoppingCart, Leaf, TrendingUp, MapPin, ShieldCheck,
   AlertCircle, RefreshCw, SlidersHorizontal, Heart, X,
-  ChevronDown, Filter, Package, ArrowUpRight,
+  ChevronDown, Filter, Package, ArrowUpRight, Plus,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { useAuthStore } from '@/lib/store';
+import { useCartStore } from '@/lib/cartStore';
+import { useWishlistStore } from '@/lib/wishlistStore';
 import {
   ALLOWED_CATEGORY_FILTERS,
   MARKETPLACE_CATEGORIES as CATEGORIES,
   formatCategory,
 } from '@/lib/productCategories';
+import { CategoryIllustration } from '@/components/AgriIllustrations';
+import toast, { Toaster } from 'react-hot-toast';
 import '../marketplace.css';
 
 const REGIONS = [
@@ -27,32 +32,24 @@ const GRADES = ['Premium', 'Grade A', 'Grade B', 'Standard'];
 function MarketplaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialSearch = searchParams.get('search')?.trim() || '';
+  const { isAuthenticated } = useAuthStore();
+  const addCartItem = useCartStore((state) => state.addItem);
+  const openCartDrawer = useCartStore((state) => state.openDrawer);
+  const wishlist = useWishlistStore((state) => state.productIds);
+  const toggleWishlistStore = useWishlistStore((state) => state.toggleWishlist);
   const [products, setProducts] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const initialSearch = searchParams.get('search')?.trim() || '';
   const [searchTerm, setSearchTerm] = useState(initialSearch);
-  const [wishlist, setWishlist] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      return JSON.parse(localStorage.getItem('mp-wishlist') || '[]');
-    } catch { return []; }
-  });
 
-  const [filters, setFilters] = useState({
-    category: 'ALL', region: '', qualityGrade: '',
-    isOrganic: false, availableOnly: false, minPrice: '', maxPrice: '',
-    minBulkQuantity: '', sort: 'latest',
-  });
+  const queryKey = searchParams.toString();
+  const [prevQueryKey, setPrevQueryKey] = useState(queryKey);
 
-  // Apply URL params (navbar/home links) to marketplace state.
-  useEffect(() => {
-    const q = searchParams.get('search')?.trim() || '';
-    setSearchTerm((prev) => (prev === q ? prev : q));
-
-    const sortParam = searchParams.get('sort')?.trim() || 'latest';
+  const parseFiltersFromParams = (params: ReturnType<typeof useSearchParams>) => {
+    const sortParam = params.get('sort')?.trim() || 'latest';
     const sortMap: Record<string, string> = {
       latest: 'latest',
       lowest_price: 'lowest_price',
@@ -60,47 +57,47 @@ function MarketplaceContent() {
       highest_qty: 'highest_qty',
       most_trusted: 'most_trusted',
     };
-    const nextSort = sortMap[sortParam] || 'latest';
-
-    const nextCategory = (searchParams.get('category')?.trim().toUpperCase() || 'ALL');
-
-    setFilters((prev) => {
-      const next = {
-        ...prev,
-        category: ALLOWED_CATEGORY_FILTERS.has(nextCategory) ? nextCategory : 'ALL',
-        region: searchParams.get('region')?.trim() || '',
-        qualityGrade: searchParams.get('qualityGrade')?.trim() || '',
-        isOrganic: searchParams.get('isOrganic') === 'true',
-        availableOnly: searchParams.get('available') === 'true' || searchParams.get('inStock') === 'true',
-        minPrice: searchParams.get('minPrice')?.trim() || '',
-        maxPrice: searchParams.get('maxPrice')?.trim() || '',
-        minBulkQuantity: searchParams.get('minBulkQuantity')?.trim() || '',
-        sort: nextSort,
-      };
-      const same = (Object.keys(next) as Array<keyof typeof next>).every((k) => next[k] === prev[k]);
-      return same ? prev : next;
-    });
-  }, [searchParams]);
-
-  useEffect(() => {
-    fetchStats();
-  }, []);
-
-  useEffect(() => {
-    const id = setTimeout(() => fetchProducts(), 400);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, searchTerm]);
-
-  const fetchStats = async () => {
-    try {
-      const res = await api.get('/insights/homepage-stats');
-      setStats(res.data ?? null);
-    } catch (e) {
-      console.error('Failed to fetch marketplace stats:', e);
-      setStats(null);
-    }
+    const nextCategory = (params.get('category')?.trim().toUpperCase() || 'ALL');
+    return {
+      category: ALLOWED_CATEGORY_FILTERS.has(nextCategory) ? nextCategory : 'ALL',
+      region: params.get('region')?.trim() || '',
+      qualityGrade: params.get('qualityGrade')?.trim() || '',
+      isOrganic: params.get('isOrganic') === 'true',
+      availableOnly: params.get('available') === 'true' || params.get('inStock') === 'true',
+      minPrice: params.get('minPrice')?.trim() || '',
+      maxPrice: params.get('maxPrice')?.trim() || '',
+      minBulkQuantity: params.get('minBulkQuantity')?.trim() || '',
+      sort: sortMap[sortParam] || 'latest',
+    };
   };
+
+  const [filters, setFilters] = useState(() => parseFiltersFromParams(searchParams));
+
+  if (queryKey !== prevQueryKey) {
+    setPrevQueryKey(queryKey);
+    const q = searchParams.get('search')?.trim() || '';
+    setSearchTerm((prev) => (prev === q ? prev : q));
+    const parsed = parseFiltersFromParams(searchParams);
+    setFilters((prev) => {
+      const same = (Object.keys(parsed) as Array<keyof typeof parsed>).every((k) => parsed[k] === prev[k]);
+      return same ? prev : parsed;
+    });
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadStats = async () => {
+      try {
+        const res = await api.get('/insights/homepage-stats');
+        if (!cancelled) setStats(res.data ?? null);
+      } catch (e) {
+        console.error('Failed to fetch marketplace stats:', e);
+        if (!cancelled) setStats(null);
+      }
+    };
+    void loadStats();
+    return () => { cancelled = true; };
+  }, []);
 
   const fetchProducts = async () => {
     setIsLoading(true);
@@ -126,6 +123,12 @@ function MarketplaceContent() {
     } finally { setIsLoading(false); }
   };
 
+  useEffect(() => {
+    const id = setTimeout(() => fetchProducts(), 400);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, searchTerm]);
+
   const handleFilter = (key: string, value: any) =>
     setFilters(prev => ({ ...prev, [key]: value }));
 
@@ -135,12 +138,13 @@ function MarketplaceContent() {
     router.push('/marketplace');
   };
 
-  const toggleWishlist = (id: string) => {
-    setWishlist(prev => {
-      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
-      try { localStorage.setItem('mp-wishlist', JSON.stringify(next)); } catch { /* ignore */ }
-      return next;
-    });
+  const toggleWishlist = async (id: string) => {
+    const result = await toggleWishlistStore(id, isAuthenticated);
+    if (result === 'error') {
+      toast.error('Failed to sync wishlist');
+    } else if (result === 'added') {
+      toast.success(isAuthenticated ? 'Saved to synced wishlist' : 'Saved to browser wishlist');
+    }
   };
 
   const activeFilterCount = [
@@ -151,6 +155,7 @@ function MarketplaceContent() {
 
   return (
     <div className="mp-page">
+      <Toaster position="top-right" toastOptions={{ style: { background: '#151a18', color: '#fff' } }} />
 
       {/* COMPACT HEADER */}
       <div className="mp-header">
@@ -228,6 +233,16 @@ function MarketplaceContent() {
               <span>Filters</span>
               {activeFilterCount > 0 && <span className="mp-filter-badge">{activeFilterCount}</span>}
             </button>
+            <Link
+              href="/wishlist"
+              className="mp-filter-toggle"
+              style={{ textDecoration: 'none' }}
+              title="View Saved Wishlist"
+            >
+              <Heart size={15} color={wishlist.length > 0 ? '#ef4444' : 'currentColor'} fill={wishlist.length > 0 ? '#ef4444' : 'none'} />
+              <span>Saved</span>
+              {wishlist.length > 0 && <span className="mp-filter-badge">{wishlist.length}</span>}
+            </Link>
           </div>
 
           {/* Category pills */}
@@ -240,7 +255,9 @@ function MarketplaceContent() {
                   className={`mp-cat-pill ${filters.category === cat.id ? 'active' : ''}`}
                   onClick={() => handleFilter('category', cat.id)}
                 >
-                  <span className="mp-cat-icon">{cat.icon}</span>
+                  <span className="mp-cat-icon">
+                    <CategoryIllustration category={cat.id} size={18} />
+                  </span>
                   {cat.label}
                 </button>
               ))}
@@ -398,7 +415,7 @@ function MarketplaceContent() {
                     </div>
                     <button
                       className={`mp-wish-btn ${wishlist.includes(product.id) ? 'active' : ''}`}
-                      onClick={e => { e.stopPropagation(); toggleWishlist(product.id); }}
+                      onClick={e => { e.stopPropagation(); void toggleWishlist(product.id); }}
                       title="Save to wishlist"
                     >
                       <Heart size={15} fill={wishlist.includes(product.id) ? 'currentColor' : 'none'} />
@@ -446,17 +463,35 @@ function MarketplaceContent() {
                     <div className="mp-cta-row">
                       <button
                         className="mp-btn-buy"
-                        title={`Buy ${product.name}`}
-                        onClick={(e) => { e.stopPropagation(); router.push(`/checkout/${product.id}`); }}
+                        title={`Add ${product.name} to cart`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addCartItem({
+                            productId: product.id,
+                            name: product.name,
+                            price: product.price,
+                            imageUrl: product.imageUrls?.[0],
+                            category: product.category,
+                            region: product.region,
+                            farmerId: product.farmer?.id,
+                            farmerName: product.farmer?.name,
+                            minOrderQuantity: product.minOrderQuantity || 1,
+                            availableQuantity: product.availableQuantity || 1,
+                            isOrganic: product.isOrganic,
+                            qualityGrade: product.qualityGrade,
+                          });
+                          toast.success(`${product.name} added to cart`);
+                          openCartDrawer();
+                        }}
                       >
-                        <ShoppingCart size={14} /> Buy Now
+                        <Plus size={14} /> Add to Cart
                       </button>
                       <button
                         className="mp-btn-quote"
-                        onClick={(e) => { e.stopPropagation(); router.push(`/products/${product.id}`); }}
-                        title="View product details"
+                        title={`Buy ${product.name} now`}
+                        onClick={(e) => { e.stopPropagation(); router.push(`/checkout/${product.id}`); }}
                       >
-                        <ArrowUpRight size={13} /> Details
+                        <ShoppingCart size={13} /> Buy Now
                       </button>
                     </div>
                   </div>

@@ -10,6 +10,9 @@ const router = Router();
 
 // Public market data
 router.get('/market', InsightsController.getMarketIntelligence);
+router.get('/wholesale-market', InsightsController.getWholesaleMarket);
+router.get('/opportunity-reports', InsightsController.getOpportunityReports);
+router.get('/opportunity-reports/download', InsightsController.downloadOpportunityReport);
 router.get('/heatmap', InsightsController.getRegionalHeatmap);
 router.get('/homepage-stats', InsightsController.getHomepageStats);
 router.get('/predict/prices', InsightsController.getPriceForecast);

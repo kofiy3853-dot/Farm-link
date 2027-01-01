@@ -17,6 +17,13 @@ export interface ProductInput {
     isOrganic?: boolean;
     harvestDate?: Date;
     isSoldOut?: boolean;
+    // Deals
+    flashSalePrice?: number | null;
+    flashSaleEndsAt?: Date | null;
+    bulkDiscountMinMT?: number | null;
+    bulkDiscountPrice?: number | null;
+    isPromoted?: boolean;
+    promotedUntil?: Date | null;
 }
 
 export interface ProductMedia {
@@ -100,6 +107,13 @@ export class ProductService {
                 ...(input.isOrganic !== undefined ? { isOrganic: input.isOrganic } : {}),
                 ...(input.harvestDate !== undefined ? { harvestDate: input.harvestDate } : {}),
                 ...(input.isSoldOut !== undefined ? { isSoldOut: input.isSoldOut } : {}),
+                // Deals
+                ...(input.flashSalePrice !== undefined ? { flashSalePrice: input.flashSalePrice } : {}),
+                ...(input.flashSaleEndsAt !== undefined ? { flashSaleEndsAt: input.flashSaleEndsAt } : {}),
+                ...(input.bulkDiscountMinMT !== undefined ? { bulkDiscountMinMT: input.bulkDiscountMinMT } : {}),
+                ...(input.bulkDiscountPrice !== undefined ? { bulkDiscountPrice: input.bulkDiscountPrice } : {}),
+                ...(input.isPromoted !== undefined ? { isPromoted: input.isPromoted } : {}),
+                ...(input.promotedUntil !== undefined ? { promotedUntil: input.promotedUntil } : {}),
             },
         });
 
@@ -238,6 +252,13 @@ export class ProductService {
                 ...(input.qualityGrade !== undefined ? { qualityGrade: input.qualityGrade } : {}),
                 ...(input.isOrganic !== undefined ? { isOrganic: input.isOrganic } : {}),
                 ...(input.harvestDate !== undefined ? { harvestDate: input.harvestDate } : {}),
+                // Deals
+                ...(input.flashSalePrice !== undefined ? { flashSalePrice: input.flashSalePrice } : {}),
+                ...(input.flashSaleEndsAt !== undefined ? { flashSaleEndsAt: input.flashSaleEndsAt } : {}),
+                ...(input.bulkDiscountMinMT !== undefined ? { bulkDiscountMinMT: input.bulkDiscountMinMT } : {}),
+                ...(input.bulkDiscountPrice !== undefined ? { bulkDiscountPrice: input.bulkDiscountPrice } : {}),
+                ...(input.isPromoted !== undefined ? { isPromoted: input.isPromoted } : {}),
+                ...(input.promotedUntil !== undefined ? { promotedUntil: input.promotedUntil } : {}),
             },
         });
 
@@ -249,6 +270,55 @@ export class ProductService {
         }
 
         return product;
+    }
+
+    static async getDeals() {
+        const now = new Date();
+        const base = {
+            isSoldOut: false,
+            availableQuantity: { gt: 0 },
+        };
+        const include = { farmer: { select: FARMER_PUBLIC_SELECT } };
+
+        const [flashSales, bulkDeals, promoted, seasonal] = await Promise.all([
+            // Flash sales: flashSalePrice set and not yet expired
+            prisma.product.findMany({
+                where: { ...base, flashSalePrice: { not: null }, flashSaleEndsAt: { gt: now } },
+                orderBy: { flashSaleEndsAt: 'asc' },
+                take: 12,
+                include,
+            }),
+            // Bulk deals: bulkDiscountPrice set and less than full price
+            prisma.product.findMany({
+                where: { ...base, bulkDiscountPrice: { not: null }, bulkDiscountMinMT: { not: null } },
+                orderBy: { createdAt: 'desc' },
+                take: 12,
+                include,
+            }),
+            // Promoted: isPromoted true and within promotion window
+            prisma.product.findMany({
+                where: {
+                    ...base,
+                    isPromoted: true,
+                    OR: [{ promotedUntil: null }, { promotedUntil: { gt: now } }],
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 12,
+                include,
+            }),
+            // Seasonal: harvested within last 30 days, not sold out
+            prisma.product.findMany({
+                where: {
+                    ...base,
+                    harvestDate: { gte: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) },
+                },
+                orderBy: { harvestDate: 'desc' },
+                take: 12,
+                include,
+            }),
+        ]);
+
+        return { flashSales, bulkDeals, promoted, seasonal };
     }
 
     static async deleteProduct(id: string, actor: TokenPayload) {

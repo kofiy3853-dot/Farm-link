@@ -29,7 +29,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         <div className="d-flex min-h-content">
             <AdminSidebar isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} />
             <main className="flex-1 bg-main overflow-y-auto">
-                <div className="mobile-only p-6 border-b items-center gap-4">
+                <div className="admin-mobile-header p-6 border-b items-center gap-4">
                     <button 
                         onClick={() => setIsSidebarOpen(true)} 
                         className="bg-transparent border-none text-main cursor-pointer d-flex items-center"

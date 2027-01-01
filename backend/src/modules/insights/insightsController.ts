@@ -4,6 +4,11 @@ import { env } from '../../config/env.js';
 import { asyncHandler, AppError, badRequest, notFound } from '../../utils/AppError.js';
 import { getSetting } from '../../config/platformSettings.js';
 import logger from '../../config/logger.js';
+import { getWholesaleMarketFeed } from './wholesaleMarketService.js';
+import {
+    generateMarketOpportunityReport,
+    formatOpportunityReportCsv,
+} from './marketOpportunityService.js';
 
 interface CropDemand {
     totalQty: number;
@@ -242,6 +247,44 @@ export class InsightsController {
                 status: totalDemand > totalSupply ? 'DEFICIT' : 'SURPLUS',
             },
         });
+    });
+
+    // 1.1 Wholesale market information (external JSON feed adapter + FarmLink internal benchmark fallback)
+    static getWholesaleMarket = asyncHandler(async (req: Request, res: Response) => {
+        const region = typeof req.query.region === 'string' ? req.query.region : undefined;
+        const commodity = typeof req.query.commodity === 'string' ? req.query.commodity : undefined;
+        const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+
+        const feed = await getWholesaleMarketFeed({
+            ...(region ? { region } : {}),
+            ...(commodity ? { commodity } : {}),
+            ...(category ? { category } : {}),
+        });
+        res.json(feed);
+    });
+
+    // 1.2 Market opportunity reports (JSON view + downloadable CSV/JSON)
+    static getOpportunityReports = asyncHandler(async (_req: Request, res: Response) => {
+        const report = await generateMarketOpportunityReport(30);
+        res.json(report);
+    });
+
+    static downloadOpportunityReport = asyncHandler(async (req: Request, res: Response) => {
+        const format = String(req.query.format ?? 'csv').toLowerCase();
+        const report = await generateMarketOpportunityReport(30);
+        const dateTag = report.generatedAt.slice(0, 10);
+
+        if (format === 'json') {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="farmlink-market-opportunity-report-${dateTag}.json"`);
+            res.send(JSON.stringify(report, null, 2));
+            return;
+        }
+
+        const csv = formatOpportunityReportCsv(report);
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="farmlink-market-opportunity-report-${dateTag}.csv"`);
+        res.send(csv);
     });
 
     // 1.5 Public homepage stats (real data only)

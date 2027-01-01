@@ -22,6 +22,18 @@ export default function NanaAssistant() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
+  useEffect(() => {
+    const onOpenAi = (event: Event) => {
+      const prompt = (event as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      setIsOpen(true);
+      if (typeof prompt === 'string' && prompt.trim()) {
+        void sendMessage(prompt);
+      }
+    };
+    window.addEventListener('farmlink:open-ai', onOpenAi);
+    return () => window.removeEventListener('farmlink:open-ai', onOpenAi);
+  }, [sendMessage]);
+
   return (
     <div style={{ position: 'fixed', bottom: '1.25rem', right: '1.25rem', zIndex: 900 }}>
       {/* Chat Window */}

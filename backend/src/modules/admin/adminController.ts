@@ -399,4 +399,54 @@ export class AdminController {
         const settings = persistPlatformSettings(patch);
         res.json({ success: true, settings });
     });
+
+    // -------------------------------------------------------------------
+    // Transporter onboarding review
+    // -------------------------------------------------------------------
+
+    static listTransporterApplications = asyncHandler(async (_req: Request, res: Response) => {
+        const applications = await prisma.transporterApplication.findMany({
+            orderBy: { updatedAt: 'desc' },
+            take: 200,
+        });
+        res.json(applications);
+    });
+
+    static reviewTransporterApplication = asyncHandler(async (req: Request, res: Response) => {
+        const id = req.params.id as string;
+        const { decision, note } = req.body as { decision: 'APPROVED' | 'REJECTED' | 'UNDER_REVIEW'; note?: string };
+
+        const application = await prisma.transporterApplication.findUnique({ where: { id } });
+        if (!application) throw notFound('Application not found');
+
+        const updated = await prisma.transporterApplication.update({
+            where: { id },
+            data: {
+                reviewStatus: decision,
+                reviewNote:
+                    note ??
+                    (decision === 'APPROVED'
+                        ? 'Identity and vehicle documentation verified. Operator is listed in the public directory.'
+                        : decision === 'REJECTED'
+                            ? 'Application declined after review.'
+                            : 'Application moved to manual review.'),
+            },
+        });
+
+        if (decision === 'APPROVED' && application.applicantId) {
+            await prisma.user.update({
+                where: { id: application.applicantId },
+                data: {
+                    role: Role.LOGISTICS,
+                    isVerified: true,
+                    insuranceVerified: true,
+                    region: application.baseRegion,
+                    serviceRegions: application.operatingRegions,
+                    cargoCategories: application.cargoCategories,
+                },
+            });
+        }
+
+        res.json(updated);
+    });
 }

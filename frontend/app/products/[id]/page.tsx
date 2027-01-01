@@ -8,14 +8,56 @@ import {
     Truck, AlertCircle, Star, Package, Calendar,
     Award, Tag, Sprout, BarChart2, MessageSquare, ArrowUpRight,
     CheckCircle, Clock, Layers, ZoomIn, Info, Thermometer, Droplets,
-    UtensilsCrossed, FlameKindling, Heart,
+    UtensilsCrossed, FlameKindling, Heart, ClipboardList, UserCheck,
+    Zap, Timer,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
+import { useCartStore } from '@/lib/cartStore';
+import { useWishlistStore } from '@/lib/wishlistStore';
 import { GHANA_REGIONS } from '@/lib/ghanaRegions';
-import { CATEGORY_ICONS, formatCategory } from '@/lib/productCategories';
+import { formatCategory } from '@/lib/productCategories';
+import { CategoryIllustration, CropIllustration } from '@/components/AgriIllustrations';
+import ProductReviews, { type ReviewSummary } from '@/components/ProductReviews';
 import toast, { Toaster } from 'react-hot-toast';
 import Link from 'next/link';
+
+/* ── flash sale countdown ── */
+function useCountdown(endsAt: string | null | undefined): string {
+    const [label, setLabel] = useState('');
+    useEffect(() => {
+        if (!endsAt) { setLabel(''); return; }
+        const tick = () => {
+            const diff = new Date(endsAt).getTime() - Date.now();
+            if (diff <= 0) { setLabel('Expired'); return; }
+            const h = Math.floor(diff / 3_600_000);
+            const m = Math.floor((diff % 3_600_000) / 60_000);
+            const s = Math.floor((diff % 60_000) / 1_000);
+            setLabel(h > 0
+                ? `${h}h ${String(m).padStart(2, '0')}m left`
+                : `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s left`
+            );
+        };
+        tick();
+        const id = setInterval(tick, 1_000);
+        return () => clearInterval(id);
+    }, [endsAt]);
+    return label;
+}
+
+function FlashBanner({ endsAt }: { endsAt: string }) {
+    const countdown = useCountdown(endsAt);
+    if (!countdown || countdown === 'Expired') return null;
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 12px', borderRadius: '9px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)', marginBottom: '1rem' }}>
+            <Zap size={14} color="#f87171" />
+            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fca5a5' }}>Flash Sale</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: 'auto', fontSize: '0.72rem', color: '#fca5a5' }}>
+                <Timer size={11} /> {countdown}
+            </span>
+        </div>
+    );
+}
 
 const LOGISTICS_PARTNERS = [
     { value: 'FarmLink Fleet',          label: 'FarmLink Fleet',          detail: 'Door delivery',     rate: 1.2 },
@@ -36,7 +78,6 @@ const formatLabel = (value?: string) =>
     value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : '';
 
 interface CropInfo {
-    emoji: string;
     tagline: string;
     nutrition: { label: string; value: string }[];
     uses: string[];
@@ -48,7 +89,6 @@ interface CropInfo {
 
 const CROP_KNOWLEDGE: Record<string, CropInfo> = {
     yam: {
-        emoji: '🍠',
         tagline: "Ghana's most traded root crop — energy-dense, versatile, and culturally iconic.",
         nutrition: [
             { label: 'Carbohydrates', value: '~27g / 100g' },
@@ -64,7 +104,6 @@ const CROP_KNOWLEDGE: Record<string, CropInfo> = {
         funFact: "Ghana is among the world's top 5 yam producers. The Yam Festival (Homowo/Odwira) celebrates the harvest as a cultural cornerstone.",
     },
     cassava: {
-        emoji: '🌿',
         tagline: 'Drought-resistant starch powerhouse — the backbone of West African food security.',
         nutrition: [
             { label: 'Carbohydrates', value: '~38g / 100g' },
@@ -79,7 +118,6 @@ const CROP_KNOWLEDGE: Record<string, CropInfo> = {
         funFact: 'Cassava is the third-largest source of food carbohydrates in the tropics, after rice and maize.',
     },
     maize: {
-        emoji: '🌽',
         tagline: "Ghana's number-one cereal crop — feeds families, fuels industry, and drives trade.",
         nutrition: [
             { label: 'Carbohydrates', value: '~74g / 100g (dry)' },
@@ -94,7 +132,6 @@ const CROP_KNOWLEDGE: Record<string, CropInfo> = {
         funFact: 'Ghana produces over 2 million MT of maize annually. Northern Ghana accounts for the majority of commercial production.',
     },
     tomato: {
-        emoji: '🍅',
         tagline: 'The most commercially traded vegetable in Ghana — fresh, paste, or preserved.',
         nutrition: [
             { label: 'Vitamin C',  value: '~14mg / 100g' },
@@ -109,7 +146,6 @@ const CROP_KNOWLEDGE: Record<string, CropInfo> = {
         funFact: 'Ghana imports significant volumes of tomato paste due to post-harvest losses — an opportunity for local processing investment.',
     },
     plantain: {
-        emoji: '🍌',
         tagline: 'A West African staple eaten at every stage of ripeness — green to overripe.',
         nutrition: [
             { label: 'Carbohydrates', value: '~31g / 100g' },
@@ -124,7 +160,6 @@ const CROP_KNOWLEDGE: Record<string, CropInfo> = {
         funFact: 'Plantain is distinct from banana — it must be cooked before eating and has a starchier, less sweet profile when unripe.',
     },
     pepper: {
-        emoji: '🌶️',
         tagline: 'The spice engine of Ghanaian cuisine — fresh, dried, or ground into powder.',
         nutrition: [
             { label: 'Vitamin C',  value: '~144mg / 100g' },
@@ -139,7 +174,6 @@ const CROP_KNOWLEDGE: Record<string, CropInfo> = {
         funFact: "Shito — Ghana's beloved black pepper sauce — is now exported globally and has a loyal diaspora market in the UK, US, and Canada.",
     },
     onion: {
-        emoji: '🧅',
         tagline: 'Essential for every Ghanaian kitchen — high demand, strong margins for bulk traders.',
         nutrition: [
             { label: 'Quercetin',         value: 'Rich source' },
@@ -174,40 +208,19 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
     const [logisticsPartner, setLogisticsPartner] = useState<LogisticsPartner>('FarmLink Fleet');
     const [activeImageIndex, setActiveImageIndex] = useState(0);
     const [previewImage, setPreviewImage] = useState<string | null>(null);
-    const [activeTab, setActiveTab] = useState<'details' | 'crop' | 'farmer'>('details');
-    const [wishlist, setWishlist] = useState<string[]>(() => {
-        if (typeof window === 'undefined') return [];
-        try { return JSON.parse(localStorage.getItem('mp-wishlist') || '[]'); } catch { return []; }
-    });
+    const [activeTab, setActiveTab] = useState<'details' | 'crop' | 'farmer' | 'reviews'>('details');
+    const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
 
     const { isAuthenticated, user } = useAuthStore();
+    const wishlist = useWishlistStore((state) => state.productIds);
+    const toggleWishlistStore = useWishlistStore((state) => state.toggleWishlist);
+    const addCartItem = useCartStore((state) => state.addItem);
+    const openCartDrawer = useCartStore((state) => state.openDrawer);
     const router = useRouter();
 
     const getProxiedUrl = (url?: string) => {
         if (!url) return '';
         return url.replace('https://res.cloudinary.com', '/media');
-    };
-
-    useEffect(() => {
-        fetchProduct();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [id]);
-
-    const fetchProduct = async () => {
-        try {
-            const res = await api.get(`/products/${id}`);
-            const p = res.data;
-            setProduct(p);
-            setActiveImageIndex(0);
-            setActiveTab('details');
-            if (p?.minOrderQuantity) setQuantity(p.minOrderQuantity);
-            fetchRelated(p.category, p.id);
-        } catch (err: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
-            if (err?.response?.status === 404) setNotFound(true);
-            else { toast.error('Failed to load product'); router.push('/marketplace'); }
-        } finally {
-            setIsLoading(false);
-        }
     };
 
     const fetchRelated = async (category: string, excludeId: string) => {
@@ -218,12 +231,40 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
         } catch { /* silent */ }
     };
 
-    const toggleWishlist = () => {
-        setWishlist(prev => {
-            const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
-            try { localStorage.setItem('mp-wishlist', JSON.stringify(next)); } catch { /* ignore */ }
-            return next;
-        });
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const res = await api.get(`/products/${id}`);
+                if (cancelled) return;
+                const p = res.data;
+                setProduct(p);
+                setActiveImageIndex(0);
+                setActiveTab('details');
+                if (p?.minOrderQuantity) setQuantity(p.minOrderQuantity);
+                void fetchRelated(p.category, p.id);
+            } catch (err: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
+                if (cancelled) return;
+                if (err?.response?.status === 404) setNotFound(true);
+                else { toast.error('Failed to load product'); router.push('/marketplace'); }
+            } finally {
+                if (!cancelled) setIsLoading(false);
+            }
+        };
+        void load();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id]);
+
+    const toggleWishlist = async () => {
+        const result = await toggleWishlistStore(id, isAuthenticated);
+        if (result === 'error') {
+            toast.error('Failed to sync wishlist');
+        } else if (result === 'added') {
+            toast.success(isAuthenticated ? 'Saved to synced wishlist' : 'Saved to browser wishlist');
+        } else {
+            toast.success('Removed from wishlist');
+        }
     };
 
     const deliveryCost = product ? estimateDeliveryCost(product.region || 'Greater Accra', deliveryRegion, logisticsPartner, quantity) : 0;
@@ -268,9 +309,10 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
     const crop = getCropInfo(product.name);
     const cropInfo = crop?.info ?? null;
     const tabs = [
-        { id: 'details' as const, label: '📋 Product Details' },
-        ...(crop ? [{ id: 'crop' as const, label: `${crop.info.emoji} About ${formatLabel(crop.key)}` }] : []),
-        { id: 'farmer' as const, label: '👨‍🌾 Farmer Profile' },
+        { id: 'details' as const, label: 'Product Details', icon: <ClipboardList size={14} /> },
+        ...(crop ? [{ id: 'crop' as const, label: `About ${formatLabel(crop.key)}`, icon: <CropIllustration crop={crop.key} size={16} /> }] : []),
+        { id: 'farmer' as const, label: 'Farmer Profile', icon: <UserCheck size={14} /> },
+        { id: 'reviews' as const, label: reviewSummary?.totalReviews ? `Reviews (${reviewSummary.totalReviews})` : 'Reviews', icon: <MessageSquare size={14} /> },
     ];
     const isWishlisted = wishlist.includes(id);
 
@@ -328,11 +370,15 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                                 </>
                             ) : (
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-                                    <span style={{ fontSize: '5rem' }}>{cropInfo?.emoji || CATEGORY_ICONS[product.category] || '📦'}</span>
+                                    {crop ? (
+                                        <CropIllustration crop={crop.key} size={96} />
+                                    ) : (
+                                        <CategoryIllustration category={product.category} size={96} />
+                                    )}
                                 </div>
                             )}
                             <div style={{ position: 'absolute', top: '1rem', left: '1rem', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                {product.isOrganic && <span style={{ padding: '5px 12px', background: '#10b981', color: '#fff', fontSize: '0.72rem', fontWeight: 700, borderRadius: '6px', textTransform: 'uppercase' }}>🌿 Organic</span>}
+                                {product.isOrganic && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 12px', background: '#10b981', color: '#fff', fontSize: '0.72rem', fontWeight: 700, borderRadius: '6px', textTransform: 'uppercase' }}><Leaf size={12} /> Organic</span>}
                                 {product.qualityGrade && <span style={{ padding: '5px 12px', background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)', color: '#fff', fontSize: '0.72rem', fontWeight: 600, borderRadius: '6px', border: '1px solid rgba(255,255,255,0.12)' }}>{product.qualityGrade} Grade</span>}
                                 {product.isSoldOut && <span style={{ padding: '5px 12px', background: 'rgba(239,68,68,0.85)', color: '#fff', fontSize: '0.72rem', fontWeight: 700, borderRadius: '6px' }}>Sold Out</span>}
                             </div>
@@ -362,8 +408,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                         <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', overflowX: 'auto' }}>
                             {tabs.map(tab => (
                                 <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                                    style={{ flex: 1, padding: '14px 8px', background: 'none', border: 'none', borderBottom: activeTab === tab.id ? '2px solid var(--primary-color)' : '2px solid transparent', color: activeTab === tab.id ? 'var(--primary-color)' : 'var(--text-muted)', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer', fontFamily: 'inherit', transition: 'color 0.2s', marginBottom: '-1px', whiteSpace: 'nowrap' }}>
-                                    {tab.label}
+                                    style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '14px 8px', background: 'none', border: 'none', borderBottom: activeTab === tab.id ? '2px solid var(--primary-color)' : '2px solid transparent', color: activeTab === tab.id ? 'var(--primary-color)' : 'var(--text-muted)', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer', fontFamily: 'inherit', transition: 'color 0.2s', marginBottom: '-1px', whiteSpace: 'nowrap' }}>
+                                    {tab.icon}
+                                    <span>{tab.label}</span>
                                 </button>
                             ))}
                         </div>
@@ -379,7 +426,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                                     )}
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.75rem' }}>
                                         {[
-                                            { icon: <Tag size={14} />,      label: 'Category',      value: `${CATEGORY_ICONS[product.category] || '📦'} ${formatCategory(product.category)}` },
+                                            { icon: <Tag size={14} />,      label: 'Category',      value: <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><CategoryIllustration category={product.category} size={18} /> {formatCategory(product.category)}</span> },
                                             { icon: <MapPin size={14} />,   label: 'Source Region', value: product.region || '—' },
                                             { icon: <Package size={14} />,  label: 'Available',     value: `${product.availableQuantity} MT` },
                                             { icon: <Layers size={14} />,   label: 'Min Order',     value: `${product.minOrderQuantity} MT` },
@@ -405,7 +452,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                                     {cropInfo ? (
                                         <>
                                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '14px', background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: '10px' }}>
-                                                <span style={{ fontSize: '2rem', lineHeight: 1 }}>{cropInfo.emoji}</span>
+                                                <CropIllustration crop={crop?.key || product.name} size={36} />
                                                 <p style={{ color: 'var(--text-main)', lineHeight: 1.65, fontSize: '0.95rem', margin: 0 }}>{cropInfo.tagline}</p>
                                             </div>
                                             <div>
@@ -518,6 +565,10 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                                     </button>
                                 </div>
                             )}
+
+                            <div hidden={activeTab !== 'reviews'}>
+                                <ProductReviews productId={id} onSummaryChange={setReviewSummary} showToaster={false} />
+                            </div>
                         </div>
                     </div>
 
@@ -542,8 +593,8 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                                             {item.imageUrls?.[0] ? (
                                                 <img src={getProxiedUrl(item.imageUrls[0])} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                             ) : (
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '2.5rem' }}>
-                                                    {CATEGORY_ICONS[item.category] || '📦'}
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+                                                    <CategoryIllustration category={item.category} size={48} />
                                                 </div>
                                             )}
                                             {item.isOrganic && <span style={{ position: 'absolute', top: '8px', left: '8px', padding: '2px 8px', background: '#10b981', color: '#fff', fontSize: '0.65rem', fontWeight: 700, borderRadius: '4px' }}>Organic</span>}
@@ -567,27 +618,82 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
 
                     {/* Price card */}
                     <div className="glass-card" style={{ padding: '1.5rem' }}>
+                        {/* Flash sale banner */}
+                        {product.flashSalePrice != null && product.flashSaleEndsAt && new Date(product.flashSaleEndsAt) > new Date() && (
+                            <FlashBanner endsAt={product.flashSaleEndsAt} />
+                        )}
+
                         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
                             <div>
-                                <p style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 4px' }}>Wholesale Price</p>
-                                <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--primary-color)', lineHeight: 1 }}>
-                                    {product.price?.toLocaleString()}
-                                    <span style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)', marginLeft: '6px' }}>GHS / MT</span>
-                                </div>
+                                {product.flashSalePrice != null && product.flashSaleEndsAt && new Date(product.flashSaleEndsAt) > new Date() ? (
+                                    <>
+                                        <p style={{ fontSize: '0.72rem', fontWeight: 700, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 4px' }}>Flash Sale Price</p>
+                                        <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' }}>
+                                            <div style={{ fontSize: '2.5rem', fontWeight: 800, color: '#f87171', lineHeight: 1 }}>
+                                                {product.flashSalePrice.toLocaleString()}
+                                                <span style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)', marginLeft: '6px' }}>GHS / MT</span>
+                                            </div>
+                                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                                <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
+                                                    {product.price.toLocaleString()} GHS
+                                                </span>
+                                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#fca5a5', background: 'rgba(239,68,68,0.12)', padding: '2px 7px', borderRadius: '5px', marginTop: '2px' }}>
+                                                    -{Math.round(((product.price - product.flashSalePrice) / product.price) * 100)}%
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 4px' }}>Wholesale Price</p>
+                                        <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--primary-color)', lineHeight: 1 }}>
+                                            {product.price?.toLocaleString()}
+                                            <span style={{ fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-muted)', marginLeft: '6px' }}>GHS / MT</span>
+                                        </div>
+                                    </>
+                                )}
                             </div>
                             <button onClick={toggleWishlist} title={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
-                                style={{ width: '38px', height: '38px', borderRadius: '50%', border: `1px solid ${isWishlisted ? 'rgba(239,68,68,0.4)' : 'var(--glass-border)'}`, background: isWishlisted ? 'rgba(239,68,68,0.12)' : 'transparent', color: isWishlisted ? '#ef4444' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}>
+                                style={{ width: '38px', height: '38px', borderRadius: '50%', border: `1px solid ${isWishlisted ? 'rgba(239,68,68,0.4)' : 'var(--glass-border)'}`, background: isWishlisted ? 'rgba(239,68,68,0.12)' : 'transparent', color: isWishlisted ? '#ef4444' : 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s', flexShrink: 0 }}>
                                 <Heart size={16} fill={isWishlisted ? '#ef4444' : 'none'} />
                             </button>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+
+                        {/* Bulk discount note */}
+                        {product.bulkDiscountPrice != null && product.bulkDiscountMinMT != null && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 12px', borderRadius: '9px', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.2)', marginTop: '0.85rem' }}>
+                                <Layers size={13} color="#60a5fa" />
+                                <span style={{ fontSize: '0.78rem', color: '#93c5fd' }}>
+                                    Order ≥ <strong>{product.bulkDiscountMinMT} MT</strong> for bulk price:&nbsp;
+                                    <strong>{product.bulkDiscountPrice.toLocaleString()} GHS/MT</strong>
+                                    &nbsp;(save {Math.round(((product.price - product.bulkDiscountPrice) / product.price) * 100)}%)
+                                </span>
+                            </div>
+                        )}
+
+                        {/* Promoted badge */}
+                        {product.isPromoted && (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginTop: '0.75rem', padding: '4px 10px', borderRadius: '7px', background: 'rgba(139,92,246,0.1)', border: '1px solid rgba(139,92,246,0.25)', fontSize: '0.72rem', fontWeight: 700, color: '#c4b5fd' }}>
+                                <Star size={11} fill="currentColor" /> Featured listing
+                            </div>
+                        )}
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)', fontSize: '0.82rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
                             <span><strong style={{ color: 'var(--text-main)' }}>{product.availableQuantity} MT</strong> available</span>
                             <span>·</span>
                             <span>Min <strong style={{ color: 'var(--text-main)' }}>{product.minOrderQuantity} MT</strong></span>
+                            <span>·</span>
+                            <button type="button" onClick={() => setActiveTab('reviews')}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-muted)', fontFamily: 'inherit', fontSize: 'inherit' }}>
+                                <Star size={13} color={reviewSummary?.averageRating != null ? '#fbbf24' : 'rgba(148,163,184,0.35)'} fill={reviewSummary?.averageRating != null ? '#fbbf24' : 'none'} />
+                                {reviewSummary?.averageRating != null
+                                    ? <><strong style={{ color: 'var(--text-main)' }}>{reviewSummary.averageRating.toFixed(1)}</strong> ({reviewSummary.totalReviews} review{reviewSummary.totalReviews === 1 ? '' : 's'})</>
+                                    : 'No reviews yet'}
+                            </button>
                         </div>
                     </div>
 
-                    {/* Order form */}
+                      {/* Order form */}
                     <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                         <div>
                             <label htmlFor="quantity" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Quantity (MT)</label>
@@ -655,6 +761,36 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                             <ShieldCheck size={15} /> Escrow protection available at checkout
                         </div>
 
+                        <button
+                            type="button"
+                            onClick={() => {
+                                addCartItem(
+                                    {
+                                        productId: product.id,
+                                        name: product.name,
+                                        price: product.price,
+                                        imageUrl: product.imageUrls?.[0],
+                                        category: product.category,
+                                        region: product.region || 'Greater Accra',
+                                        farmerId: farmer.id,
+                                        farmerName: farmer.name,
+                                        minOrderQuantity: product.minOrderQuantity || 1,
+                                        availableQuantity: product.availableQuantity || 1,
+                                        isOrganic: product.isOrganic,
+                                        qualityGrade: product.qualityGrade,
+                                    },
+                                    quantity
+                                );
+                                toast.success(`${product.name} (${quantity} MT) added to cart`);
+                                openCartDrawer();
+                            }}
+                            disabled={product.isSoldOut}
+                            className="btn-secondary"
+                            style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', padding: '12px', fontSize: '0.95rem', opacity: product.isSoldOut ? 0.5 : 1 }}
+                        >
+                            <Package size={17} />
+                            Add to Cart ({quantity} MT)
+                        </button>
                         <button onClick={goToCheckout} disabled={product.isSoldOut} className="btn-primary"
                             style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', padding: '14px', fontSize: '1rem', opacity: product.isSoldOut ? 0.5 : 1 }}>
                             <ShoppingCart size={18} />
@@ -680,8 +816,12 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                                         <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-main)' }}>{farmer.name}</span>
                                         {farmer.isVerified && <ShieldCheck size={13} color="var(--primary-color)" />}
                                     </div>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                        {farmer.rating && farmer.rating > 0 ? `⭐ ${farmer.rating.toFixed(1)}` : 'No ratings'}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                        {farmer.rating && farmer.rating > 0 ? (
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: '#fbbf24', fontWeight: 600 }}>
+                                                <Star size={12} fill="#fbbf24" color="#fbbf24" /> {farmer.rating.toFixed(1)}
+                                            </span>
+                                        ) : 'No ratings'}
                                         {' · '}
                                         {farmer.totalSales ? `${farmer.totalSales} sales` : 'No sales yet'}
                                     </div>

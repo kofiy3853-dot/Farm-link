@@ -14,12 +14,14 @@ import {
     ChevronRight,
     Menu,
     X,
+    ClipboardList,
 } from 'lucide-react';
 import { useAuthStore } from '@/lib/store';
 import './logistics.css';
 
 const NAV = [
     { href: '/logistics-dashboard',          label: 'Overview',        icon: LayoutDashboard },
+    { href: '/logistics-dashboard/requests', label: 'Transport Requests', icon: ClipboardList },
     { href: '/logistics-dashboard/routes',   label: 'Dispatch Routes', icon: Navigation      },
     { href: '/logistics-dashboard/fleet',    label: 'Fleet',           icon: Truck           },
     { href: '/logistics-dashboard/heatmap',  label: 'Demand Heatmap',  icon: Map             },

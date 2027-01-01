@@ -38,7 +38,7 @@ export const registerSchema = z.object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
     email: z.string().trim().toLowerCase().email('Invalid email address').max(200),
     password: z.string().min(8, 'Password must be at least 8 characters').max(128),
-    role: z.enum(['farmer', 'customer', 'logistics', 'FARMER', 'CUSTOMER', 'LOGISTICS']).optional(),
+    role: z.enum(['farmer', 'customer', 'logistics', 'expert', 'FARMER', 'CUSTOMER', 'LOGISTICS', 'EXPERT']).optional(),
     phone: optionalPhoneSchema,
     termsAccepted: z.boolean().optional(),
     // Farmer
@@ -60,6 +60,9 @@ export const registerSchema = z.object({
     fleetSize: numberish.pipe(z.number().int().min(0).max(10000)).optional(),
     vehicleTypes: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
     serviceRegions: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
+    // Expert
+    expertiseAreas: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
+    availabilityNote: optionalString(300),
 }).superRefine((data, ctx) => {
     const role = (data.role ?? 'CUSTOMER').toUpperCase();
     if (!data.phone) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['phone'], message: 'Phone number is required' });
@@ -85,6 +88,13 @@ export const registerSchema = z.object({
         if (!data.district || data.district.trim().length < 2) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['district'], message: 'Base district/town is required' });
         if (!data.vehicleTypes || data.vehicleTypes.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vehicleTypes'], message: 'Select at least one vehicle type' });
         if (!data.serviceRegions || data.serviceRegions.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['serviceRegions'], message: 'Select at least one service region' });
+    }
+
+    if (role === 'EXPERT') {
+        if (!data.region || data.region.trim().length < 2) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['region'], message: 'Region is required' });
+        if (!data.district || data.district.trim().length < 2) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['district'], message: 'District/town is required' });
+        if (!data.expertiseAreas || data.expertiseAreas.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['expertiseAreas'], message: 'Select at least one area of expertise' });
+        if (!data.bio || data.bio.trim().length < 10) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bio'], message: 'Add a short professional bio (at least 10 characters)' });
     }
 });
 
@@ -115,6 +125,9 @@ export const updateProfileSchema = z.object({
     fleetSize: numberish.pipe(z.number().int().min(0).max(10000)).optional(),
     vehicleTypes: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
     serviceRegions: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
+    cargoCategories: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
+    expertiseAreas: z.preprocess(normalizeProducts, z.union([stringArraySchema, z.undefined()])).optional(),
+    availabilityNote: optionalString(300),
 });
 
 // ---------------------------------------------------------------------------
@@ -251,7 +264,7 @@ export const withdrawWalletSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export const updateUserRoleSchema = z.object({
-    role: z.enum(['FARMER', 'CUSTOMER', 'ADMIN', 'LOGISTICS']),
+    role: z.enum(['FARMER', 'CUSTOMER', 'ADMIN', 'LOGISTICS', 'EXPERT']),
 });
 
 export const announcementSchema = z.object({
@@ -313,10 +326,165 @@ export const updateLocationSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// Logistics marketplace (transporter directory, requests, quotations)
+// ---------------------------------------------------------------------------
+
+const CARGO_CATEGORY_ENUM = z.enum([
+    'General Cargo',
+    'Bulk Agricultural Produce',
+    'Grain Transportation',
+    'Fresh Produce Transportation',
+    'Refrigerated Transportation',
+    'Livestock Transportation',
+]);
+
+const deliveryRefSchema = z.string().trim().min(2).max(200);
+
+export const transporterDirectoryQuerySchema = z.object({
+    search: z.string().max(200).optional(),
+    region: z.string().max(100).optional(),
+    vehicleType: z.string().max(80).optional(),
+    cargo: z.string().max(80).optional(),
+    minCapacity: numberish.optional(),
+    availability: z.enum(['AVAILABLE', 'BUSY', 'OFFLINE']).optional(),
+    verification: z.enum(['FULLY_VERIFIED', 'IDENTITY_VERIFIED', 'PENDING']).optional(),
+    sort: z.enum(['verified_first', 'capacity_desc', 'deliveries_desc', 'rating_desc']).optional(),
+});
+
+export const createTransportRequestSchema = z.object({
+    sourceOrderRef: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), deliveryRefSchema.optional()),
+    targetTransporterId: objectIdSchema.optional(),
+    pickupRegion: z.string().trim().min(2, 'Pickup region is required').max(100),
+    pickupAddress: z.string().trim().min(4, 'Pickup address is required').max(300),
+    pickupContactPerson: z.string().trim().min(2).max(120),
+    pickupContactPhone: phoneSchema,
+    destinationRegion: z.string().trim().min(2, 'Destination region is required').max(100),
+    destinationAddress: z.string().trim().min(4, 'Destination address is required').max(300),
+    recipientName: z.string().trim().min(2).max(120),
+    recipientPhone: phoneSchema,
+    productName: z.string().trim().min(2).max(200),
+    cargoCategory: CARGO_CATEGORY_ENUM,
+    quantityMT: positiveNumberish,
+    weightKg: numberish.pipe(z.number().min(0)).optional(),
+    packagingType: z.string().trim().min(2).max(120),
+    dimensions: optionalString(200),
+    specialHandling: optionalString(500),
+    requiredVehicleType: z.string().trim().min(2).max(80),
+    preferredPickupDate: z.coerce.date(),
+    preferredDeliveryDate: z.coerce.date(),
+    instructions: optionalString(1000),
+});
+
+export const submitQuotationSchema = z.object({
+    price: positiveNumberish,
+    estimatedCollectionDate: z.coerce.date(),
+    estimatedDuration: z.string().trim().min(2).max(120),
+    vehicleSummary: z.string().trim().min(3).max(200),
+    conditions: optionalString(500),
+    validUntil: z.coerce.date(),
+});
+
+export const updateTransportRequestStatusSchema = z.object({
+    status: z.enum([
+        'PENDING',
+        'QUOTATION_RECEIVED',
+        'TRANSPORTER_ASSIGNED',
+        'PICKUP_CONFIRMED',
+        'IN_TRANSIT',
+        'DELIVERED',
+        'CANCELLED',
+        'DELIVERY_FAILED',
+        'DISPUTED',
+    ]),
+    note: optionalString(1000),
+    locationLabel: optionalString(200),
+    proofUrl: optionalString(500),
+});
+
+export const transporterApplicationSchema = z.object({
+    applicantName: z.string().trim().min(2).max(120),
+    businessName: z.string().trim().min(2).max(120),
+    email: z.string().trim().toLowerCase().email().max(200),
+    phone: phoneSchema,
+    businessAddress: z.string().trim().min(4).max(300),
+    baseRegion: z.string().trim().min(2).max(100),
+    operatingRegions: z.preprocess(normalizeProducts, stringArraySchema),
+    vehicleRegistrationNumber: z.string().trim().min(4).max(20),
+    vehicleType: z.string().trim().min(2).max(80),
+    carryingCapacityMT: positiveNumberish,
+    cargoCategories: z.preprocess(normalizeProducts, stringArraySchema),
+    vehiclePhotoLabels: z.array(z.string().trim().min(1).max(200)).max(6).optional(),
+    identityDocumentName: z.string().trim().min(2).max(200),
+    businessDocumentName: optionalString(200),
+    vehicleRegistrationDocName: z.string().trim().min(2).max(200),
+    insurancePermitDocName: z.string().trim().min(2).max(200),
+    reviewStatus: z.enum(['DRAFT', 'SUBMITTED']).optional(),
+});
+
+export const reviewTransporterApplicationSchema = z.object({
+    decision: z.enum(['APPROVED', 'REJECTED', 'UNDER_REVIEW']),
+    note: optionalString(1000),
+});
+
+// ---------------------------------------------------------------------------
 // Misc
 // ---------------------------------------------------------------------------
 
 export const objectIdParamsSchema = z.object({ id: objectIdSchema });
+export const wishlistProductParamsSchema = z.object({ productId: objectIdSchema });
+
+export const wishlistBodySchema = z.object({
+    productId: objectIdSchema,
+});
+
+export const wishlistSyncSchema = z.object({
+    productIds: z.array(objectIdSchema).max(200),
+});
+
+export const createMarketPriceSchema = z.object({
+    commodity: z.string().trim().min(2, 'Commodity is required').max(120),
+    category: z.enum(PRODUCT_CATEGORIES).optional(),
+    location: z.string().trim().min(2, 'Market location is required').max(160),
+    region: z.string().trim().min(2, 'Region is required').max(100),
+    unit: z.string().trim().min(1, 'Unit is required').max(40),
+    price: positiveNumberish,
+    currency: z.string().trim().min(3).max(6).optional(),
+    observationDate: z.coerce.date(),
+    source: optionalString(160),
+    notes: optionalString(500),
+});
+
+// ---------------------------------------------------------------------------
+// Product reviews
+// ---------------------------------------------------------------------------
+
+export const reviewParamsSchema = z.object({
+    productId: objectIdSchema,
+});
+
+export const reviewBodySchema = z.object({
+    rating: numberish.pipe(z.number().int('Rating must be a whole number').min(1, 'Rating must be between 1 and 5').max(5, 'Rating must be between 1 and 5')),
+    comment: z.preprocess(
+        (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+        z.string().trim().min(5, 'Comment must be at least 5 characters').max(1000, 'Comment is too long').optional()
+    ),
+});
+
+// ---------------------------------------------------------------------------
+// Advice marketplace (experts)
+// ---------------------------------------------------------------------------
+
+export const createAdviceRequestSchema = z.object({
+    expertId: objectIdSchema,
+    subject: z.string().trim().min(5, 'Subject must be at least 5 characters').max(120),
+    message: z.string().trim().min(10, 'Please describe what you need help with (at least 10 characters)').max(2000),
+});
+
+export const updateAdviceRequestStatusSchema = z.object({
+    status: z.enum(['ACCEPTED', 'DECLINED', 'COMPLETED', 'CANCELLED']),
+    responseNote: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().min(2).max(1000).optional()),
+});
+
 
 const chatHistoryItemSchema = z.object({
     role: z.enum(['user', 'assistant', 'model', 'nana']),

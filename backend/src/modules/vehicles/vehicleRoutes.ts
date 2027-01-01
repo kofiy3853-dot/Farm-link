@@ -8,6 +8,7 @@ import {
     objectIdParamsSchema,
     updateVehicleSchema,
 } from '../../utils/validators.js';
+import { uploadVehicleImage } from '../../middlewares/uploadMiddleware.js';
 
 const router = Router();
 
@@ -21,6 +22,7 @@ router.put(
     validateBody(updateVehicleSchema),
     VehicleController.updateVehicle
 );
+router.post('/:id/image', validateParams(objectIdParamsSchema), uploadVehicleImage, VehicleController.uploadVehicleImage);
 router.delete('/:id', validateParams(objectIdParamsSchema), VehicleController.deleteVehicle);
 
 export default router;

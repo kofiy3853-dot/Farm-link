@@ -326,32 +326,32 @@ For **the economy:** A more efficient agricultural value chain reduces post-harv
 
 The coursework requires students to classify and justify their innovation type. FarmLink's innovation is assessed against all five types:
 
-**Disruptive Innovation ✓ (Primary classification)**
+**Disruptive Innovation (Yes - Primary classification)**
 FarmLink does not incrementally improve an existing Ghanaian agricultural platform — no equivalent integrated platform exists in Ghana. It introduces a fundamentally different market mechanism: instead of farmers selling to intermediaries who sell to buyers, farmers sell directly to buyers through a trust-verified digital channel. This potentially removes two to three layers of the existing supply chain, transforming how agricultural trade operates at a structural level. This matches the definition of disruptive innovation — a solution that transforms an existing market or value chain (Christensen, 1997).
 
-**Social Innovation ✓ (Secondary classification)**
+**Social Innovation (Yes - Secondary classification)**
 The primary beneficiaries are smallholder farmers — one of Ghana's most economically vulnerable populations. The platform uses existing, affordable technologies (mobile web, mobile money, GPS) rather than sophisticated infrastructure, making it accessible to users with limited resources. This aligns with the definition of social innovation: addressing a social or community challenge through a new approach.
 
-**Technology Integration Innovation ✓ (Tertiary classification)**
+**Technology Integration Innovation (Yes - Tertiary classification)**
 No existing Ghanaian agricultural solution combines a marketplace, escrow payments, real-time GPS logistics tracking, AI advisory and admin dispute resolution in a single platform. FarmLink integrates five previously separate capabilities into one cohesive product, creating value through combination that none of the individual components would generate alone.
 
-**Incremental Innovation ✗ (Not applicable)**
+**Incremental Innovation (No - Not applicable)**
 FarmLink does not improve an existing Ghanaian agricultural platform. It creates a new category.
 
-**Frugal Innovation ✗ (Partially applicable)**
+**Frugal Innovation (No - Partially applicable)**
 While FarmLink uses low-cost open-source technologies and runs on commodity cloud infrastructure, its feature depth goes beyond "effective solution with limited resources." However, the web-first (not native app) approach and MoMo integration reflect frugal design thinking.
 
 **What differentiates FarmLink from existing alternatives:**
 
 | Differentiator | FarmLink | Esoko | Farmerline | Jumia/Tonaton |
 |---|---|---|---|---|
-| Direct farmer-buyer transactions | ✓ | ✗ | ✗ | Partial |
-| Escrow payment protection | ✓ | ✗ | ✗ | ✗ |
-| Quality grading system | ✓ | ✗ | ✗ | ✗ |
-| Real-time GPS logistics | ✓ | ✗ | ✗ | ✗ |
-| AI market advisory | ✓ | ✗ | Partial | ✗ |
-| Admin dispute resolution | ✓ | ✗ | ✗ | ✗ |
-| Ghana-specific | ✓ | ✓ | ✓ | Partial |
+| Direct farmer-buyer transactions | Yes | No | ✗ | Partial |
+| Escrow payment protection | Yes | No | ✗ | No |
+| Quality grading system | Yes | No | ✗ | No |
+| Real-time GPS logistics | Yes | No | ✗ | No |
+| AI market advisory | Yes | No | Partial | No |
+| Admin dispute resolution | Yes | No | ✗ | No |
+| Ghana-specific | Yes | ✓ | Yes | Partial |
 
 ---
 

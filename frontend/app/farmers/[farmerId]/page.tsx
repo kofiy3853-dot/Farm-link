@@ -53,8 +53,12 @@ export default function FarmerProfilePage({ params: paramsPromise }: { params: P
 
                 {/* Avatar / Identity */}
                 <div style={{ display: 'flex', gap: '2rem', alignItems: 'center', flex: 1, minWidth: '300px' }}>
-                    <div style={{ width: '120px', height: '120px', borderRadius: '50%', backgroundColor: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '3rem', fontWeight: 800, border: '4px solid rgba(16, 185, 129, 0.3)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
-                        {farmer.name.charAt(0)}
+                    <div style={{ width: '120px', height: '120px', borderRadius: '50%', backgroundColor: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '3rem', fontWeight: 800, border: '4px solid rgba(16, 185, 129, 0.3)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)', overflow: 'hidden' }}>
+                        {farmer.avatarUrl ? (
+                            <img src={farmer.avatarUrl} alt={farmer.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                            farmer.name.charAt(0)
+                        )}
                     </div>
                     <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>

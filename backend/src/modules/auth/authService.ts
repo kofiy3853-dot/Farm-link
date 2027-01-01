@@ -8,6 +8,7 @@ const SELF_REGISTER_ROLES: Record<string, Role> = {
     FARMER: Role.FARMER,
     CUSTOMER: Role.CUSTOMER,
     LOGISTICS: Role.LOGISTICS,
+    EXPERT: Role.EXPERT,
 };
 
 export interface PublicUser {
@@ -36,7 +37,10 @@ export interface PublicUser {
     fleetSize?: number | null;
     vehicleTypes?: unknown;
     serviceRegions?: unknown;
+    cargoCategories?: unknown;
     deliverySuccessRate?: number | null;
+    expertiseAreas?: unknown;
+    availabilityNote?: string | null;
 }
 
 const PUBLIC_USER_SELECT = {
@@ -65,7 +69,10 @@ const PUBLIC_USER_SELECT = {
     fleetSize: true,
     vehicleTypes: true,
     serviceRegions: true,
+    cargoCategories: true,
     deliverySuccessRate: true,
+    expertiseAreas: true,
+    availabilityNote: true,
 } as const;
 
 function toPublicUser(user: any): PublicUser {
@@ -95,7 +102,10 @@ function toPublicUser(user: any): PublicUser {
         fleetSize: user.fleetSize ?? null,
         vehicleTypes: user.vehicleTypes ?? null,
         serviceRegions: user.serviceRegions ?? null,
+        cargoCategories: user.cargoCategories ?? null,
         deliverySuccessRate: user.deliverySuccessRate ?? null,
+        expertiseAreas: user.expertiseAreas ?? null,
+        availabilityNote: user.availabilityNote ?? null,
     };
 }
 
@@ -123,6 +133,8 @@ export interface RegisterInput {
     fleetSize?: number;
     vehicleTypes?: string[];
     serviceRegions?: string[];
+    expertiseAreas?: string[];
+    availabilityNote?: string;
 }
 
 export class authservice {
@@ -174,6 +186,15 @@ export class authservice {
             if (input.region) profileData.region = input.region;
             if (input.district) profileData.district = input.district;
             if (input.community) profileData.community = input.community;
+        }
+
+        if (dbRole === Role.EXPERT) {
+            if (Array.isArray(input.expertiseAreas)) profileData.expertiseAreas = input.expertiseAreas;
+            if (input.availabilityNote) profileData.availabilityNote = input.availabilityNote;
+            if (input.region) profileData.region = input.region;
+            if (input.district) profileData.district = input.district;
+            if (input.community) profileData.community = input.community;
+            if (input.bio) profileData.bio = input.bio;
         }
 
         const { user, wallet } = await prisma.$transaction(async (tx) => {

@@ -17,7 +17,9 @@ const router = Router();
 // Public routes
 router.get('/', validateQuery(productFilterSchema), ProductController.getAll);
 
-// Farmer routes (must be declared before /:id to avoid shadowing)
+// Static routes (must be declared before /:id to avoid shadowing)
+router.get('/deals', ProductController.getDeals);
+
 router.get(
     '/mine',
     authenticate,

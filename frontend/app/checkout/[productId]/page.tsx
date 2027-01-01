@@ -23,7 +23,8 @@ import {
 import api from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import { GHANA_REGIONS } from '@/lib/ghanaRegions';
-import { formatCategory, getCategoryIcon } from '@/lib/productCategories';
+import { formatCategory } from '@/lib/productCategories';
+import { CategoryIllustration } from '@/components/AgriIllustrations';
 import '../checkout.css';
 
 interface CheckoutProduct {
@@ -416,7 +417,7 @@ function CheckoutContent({ params }: { params: Promise<{ productId: string }> })
                   {imageSrc ? (
                     <img src={imageSrc} alt={product.name} />
                   ) : (
-                    <span style={{ fontSize: '2rem' }}>{getCategoryIcon(product.category)}</span>
+                    <CategoryIllustration category={product.category} size={36} />
                   )}
                 </div>
                 <div className="ck-product-meta">
@@ -424,7 +425,7 @@ function CheckoutContent({ params }: { params: Promise<{ productId: string }> })
                   <div className="ck-tags">
                     {product.category && (
                       <span className="ck-tag">
-                        {getCategoryIcon(product.category)} {formatCategory(product.category)}
+                        <CategoryIllustration category={product.category} size={14} /> {formatCategory(product.category)}
                       </span>
                     )}
                     {product.qualityGrade && <span className="ck-tag">{product.qualityGrade}</span>}
@@ -608,6 +609,39 @@ function CheckoutContent({ params }: { params: Promise<{ productId: string }> })
                 </span>
               </div>
             )}
+
+            <div
+              style={{
+                marginTop: '1.1rem',
+                padding: '0.85rem 1rem',
+                borderRadius: 12,
+                background: 'rgba(16, 185, 129, 0.06)',
+                border: '1px solid rgba(16, 185, 129, 0.22)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.83rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Prefer custom quotes from independent carriers? Compare transporters or arrange agricultural delivery alongside this order.
+              </span>
+              <span style={{ display: 'inline-flex', gap: '1.1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <Link
+                  href={`/logistics/transporters?pickup=${encodeURIComponent(product.region)}${deliveryRegion ? `&destination=${encodeURIComponent(deliveryRegion)}` : ''}`}
+                  style={{ color: '#34d399', fontSize: '0.83rem', fontWeight: 700, whiteSpace: 'nowrap', textDecoration: 'underline' }}
+                >
+                  Browse Independent Transporters →
+                </Link>
+                <Link
+                  href={`/logistics/request?pickupRegion=${encodeURIComponent(product.region)}${deliveryRegion ? `&destinationRegion=${encodeURIComponent(deliveryRegion)}` : ''}&product=${encodeURIComponent(product.name)}&qty=${quantity}`}
+                  style={{ color: '#34d399', fontSize: '0.83rem', fontWeight: 700, whiteSpace: 'nowrap', textDecoration: 'underline' }}
+                >
+                  Arrange Delivery →
+                </Link>
+              </span>
+            </div>
           </section>
 
           {/* Step 3: Payment Method */}

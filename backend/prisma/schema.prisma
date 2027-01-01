@@ -8,12 +8,12 @@ generator client {
 }
 
 model User {
-  id       String @id @default(auto()) @map("_id") @db.ObjectId
-  name     String
-  email    String @unique
-  password String
-  role     Role   @default(CUSTOMER)
-  phone    String?
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  email           String    @unique
+  password        String
+  role            Role      @default(CUSTOMER)
+  phone           String?
   termsAcceptedAt DateTime?
 
   // V2 Trust & Analytics
@@ -47,8 +47,14 @@ model User {
   fleetSize           Int     @default(1)
   vehicleTypes        Json? // e.g. ["Cold Truck", "Pickup"]
   serviceRegions      Json? // e.g. ["Greater Accra", "Ashanti"]
+  cargoCategories     Json? // Transporter directory service categories
   deliverySuccessRate Float   @default(100.0)
   insuranceVerified   Boolean @default(false)
+
+  // Expert profile extension
+  expertiseAreas   Json?   // e.g. ["Crop production", "Soil health"]
+  availabilityNote String? // free-text availability / how they provide advice
+
 
   products       Product[]
   orders         Order[]
@@ -56,13 +62,25 @@ model User {
   messages       Message[]
   notifications  Notification[]
   wallet         Wallet?
-  raisedDisputes Dispute[]      @relation("DisputeRaisedBy")
+  raisedDisputes Dispute[]       @relation("DisputeRaisedBy")
+  wishlistItems  WishlistItem[]
+  productReviews ProductReview[]
 
   // V5 Logistics Relations
   vehicles          Vehicle[]
   drivingRoutes     DeliveryRoute[]      @relation("DriverRoutes")
   managedWarehouses Warehouse[]
   storedInventory   WarehouseInventory[]
+
+  // Logistics marketplace relations
+  transportRequestsRaised TransportRequest[]       @relation("TransportRequester")
+  transportAssignments    TransportRequest[]       @relation("TransportAssignee")
+  quotationsSubmitted     DeliveryQuotation[]      @relation("QuotationTransporter")
+  transporterApplications TransporterApplication[] @relation("TransporterApplicant")
+
+  // Expert advice marketplace
+  adviceRequestsSent     AdviceRequest[] @relation("AdviceRequester")
+  adviceRequestsReceived AdviceRequest[] @relation("AdviceExpert")
 
   createdAt DateTime @default(now())
 
@@ -88,16 +106,41 @@ model Product {
   views             Int      @default(0)
   isSoldOut         Boolean  @default(false)
 
-  farmer    User     @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  farmerId  String   @db.ObjectId
-  orders    Order[]
-  chats     Chat[]
-  createdAt DateTime @default(now())
+  // Deals & Promotions
+  flashSalePrice    Float?   // discounted price per MT
+  flashSaleEndsAt   DateTime? // null = no active flash sale
+  bulkDiscountMinMT Float?   // minimum MT to qualify for bulk price
+  bulkDiscountPrice Float?   // bulk price per MT (must be < price)
+  isPromoted        Boolean  @default(false)
+  promotedUntil     DateTime? // null = not promoted
+
+  farmer        User            @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  farmerId      String          @db.ObjectId
+  orders        Order[]
+  chats         Chat[]
+  wishlistItems WishlistItem[]
+  reviews       ProductReview[]
+  createdAt     DateTime        @default(now())
 
   @@index([farmerId])
   @@index([category, region])
   @@index([createdAt])
   @@index([isSoldOut])
+}
+
+model ProductReview {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId  String   @db.ObjectId
+  reviewer   User     @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewerId String   @db.ObjectId
+  rating     Int // 1–5 stars
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@unique([productId, reviewerId])
+  @@index([productId, createdAt])
+  @@index([reviewerId])
 }
 
 enum Category {
@@ -235,6 +278,7 @@ enum Role {
   CUSTOMER
   ADMIN
   LOGISTICS
+  EXPERT
 }
 
 model Wallet {
@@ -307,6 +351,7 @@ model Vehicle {
   capacityMT      Float // Metric tons
   isColdStorage   Boolean   @default(false)
   insuranceExpiry DateTime?
+  imageUrl        String?
   status          String    @default("AVAILABLE") // AVAILABLE, IN_TRANSIT, MAINTENANCE
 
   deliveryRoutes DeliveryRoute[]
@@ -389,7 +434,7 @@ model AgricNews {
   id           String   @id @default(auto()) @map("_id") @db.ObjectId
   title        String
   summary      String
-  content      String?  
+  content      String?
   source       String
   image        String?
   url          String   @unique
@@ -402,3 +447,184 @@ model AgricNews {
   @@index([published_at])
 }
 
+model WishlistItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String   @db.ObjectId
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId String   @db.ObjectId
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId, createdAt])
+}
+
+model MarketPrice {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  commodity       String
+  category        Category @default(OTHER)
+  location        String // Specific market, town, or hub (e.g., Techiman Central Market)
+  region          String
+  unit            String // e.g., MT, 100kg Bag, 50kg Bag, Crate, Kg
+  price           Float
+  currency        String   @default("GHS")
+  observationDate DateTime
+  source          String   @default("FarmLink Field Survey")
+  notes           String?
+  recordedById    String?  @db.ObjectId
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([commodity, region, observationDate])
+  @@index([location, unit, observationDate])
+  @@index([observationDate])
+}
+
+// ==========================================
+// LOGISTICS MARKETPLACE MODELS
+// ==========================================
+
+model TransportRequest {
+  id              String @id @default(auto()) @map("_id") @db.ObjectId
+  referenceNumber String @unique
+  requester       User   @relation("TransportRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  requesterId     String @db.ObjectId
+  requesterRole   String
+  requesterName   String
+
+  // Optional marketplace order linkage (reference only, no cascade ties).
+  sourceOrderRef        String?
+  targetTransporterId   String? @db.ObjectId
+  assignedTransporter   User?   @relation("TransportAssignee", fields: [assignedTransporterId], references: [id])
+  assignedTransporterId String? @db.ObjectId
+
+  // Pickup
+  pickupRegion        String
+  pickupAddress       String
+  pickupContactPerson String
+  pickupContactPhone  String
+
+  // Destination
+  destinationRegion  String
+  destinationAddress String
+  recipientName      String
+  recipientPhone     String
+
+  // Cargo
+  productName     String
+  cargoCategory   String
+  quantityMT      Float
+  weightKg        Float?
+  packagingType   String
+  cargoDimensions String?
+  specialHandling String?
+
+  // Transport
+  requiredVehicleType   String
+  preferredPickupDate   DateTime?
+  preferredDeliveryDate DateTime?
+  instructions          String?
+
+  status                String  @default("PENDING") // PENDING, QUOTATION_RECEIVED, TRANSPORTER_ASSIGNED, PICKUP_CONFIRMED, IN_TRANSIT, DELIVERED, CANCELLED, DELIVERY_FAILED, DISPUTED
+  selectedQuotationId   String?
+  proofOfDeliveryUrl    String?
+  proofOfDeliveryNote   String?
+  buyerConfirmedReceipt Boolean @default(false)
+
+  quotations DeliveryQuotation[]
+  events     DeliveryEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([requesterId, createdAt])
+  @@index([status, createdAt])
+  @@index([assignedTransporterId])
+}
+
+model DeliveryQuotation {
+  id            String           @id @default(auto()) @map("_id") @db.ObjectId
+  request       TransportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId     String           @db.ObjectId
+  transporter   User             @relation("QuotationTransporter", fields: [transporterId], references: [id], onDelete: Cascade)
+  transporterId String           @db.ObjectId
+
+  price                   Float
+  currency                String    @default("GHS")
+  estimatedCollectionDate DateTime?
+  estimatedDuration       String
+  vehicleSummary          String
+  conditions              String?
+  validUntil              DateTime?
+  status                  String    @default("PENDING") // PENDING, ACCEPTED, REJECTED, EXPIRED
+
+  createdAt DateTime @default(now())
+
+  @@index([transporterId, createdAt])
+  @@index([requestId])
+}
+
+model DeliveryEvent {
+  id             String           @id @default(auto()) @map("_id") @db.ObjectId
+  request        TransportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId      String           @db.ObjectId
+  status         String
+  title          String
+  note           String?
+  actor          String
+  isManualUpdate Boolean          @default(true)
+  locationLabel  String?
+  timestamp      DateTime         @default(now())
+
+  @@index([requestId, timestamp])
+}
+
+model AdviceRequest {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  requester      User     @relation("AdviceRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  requesterId    String   @db.ObjectId
+  expert         User     @relation("AdviceExpert", fields: [expertId], references: [id], onDelete: Cascade)
+  expertId       String   @db.ObjectId
+  subject        String
+  message        String
+  status         String   @default("PENDING") // PENDING, ACCEPTED, DECLINED, COMPLETED, CANCELLED
+  responseNote   String?
+  respondedAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([requesterId])
+  @@index([expertId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model TransporterApplication {
+  id                         String    @id @default(auto()) @map("_id") @db.ObjectId
+  applicant                  User?     @relation("TransporterApplicant", fields: [applicantId], references: [id])
+  applicantId                String?   @db.ObjectId
+  applicantName              String
+  businessName               String
+  email                      String
+  phone                      String
+  businessAddress            String
+  baseRegion                 String
+  operatingRegions           Json? // e.g. ["Ashanti", "Bono East"]
+  vehicleRegistrationNumber  String
+  vehicleType                String
+  carryingCapacityMT         Float
+  cargoCategories            Json? // service categories this operator supports
+  vehiclePhotoLabels         Json?
+  identityDocumentName       String
+  businessDocumentName       String?
+  vehicleRegistrationDocName String
+  insurancePermitDocName     String
+  reviewStatus               String    @default("DRAFT") // DRAFT, SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED
+  reviewNote                 String?
+  submittedAt                DateTime?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  @@index([applicantId, updatedAt])
+  @@index([reviewStatus, createdAt])
+}

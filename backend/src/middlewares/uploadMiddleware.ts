@@ -59,6 +59,11 @@ export const uploadAvatar: RequestHandler = (req, res, next) => {
     createUpload().single('avatar')(req, res, next);
 };
 
+/** Single image upload for a vehicle listing. */
+export const uploadVehicleImage: RequestHandler = (req, res, next) => {
+    createUpload().single('image')(req, res, next);
+};
+
 /** Best-effort cleanup of temporary upload files. */
 export function cleanupFiles(paths: Array<string | undefined>): void {
     for (const filePath of paths) {

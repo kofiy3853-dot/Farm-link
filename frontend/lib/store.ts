@@ -5,7 +5,7 @@ export interface User {
     id: string;
     name: string;
     email: string;
-    role: 'CUSTOMER' | 'FARMER' | 'ADMIN' | 'LOGISTICS';
+    role: 'CUSTOMER' | 'FARMER' | 'ADMIN' | 'LOGISTICS' | 'EXPERT';
     isVerified?: boolean;
     avatarUrl?: string | null;
     rating?: number;
@@ -26,7 +26,11 @@ export interface User {
     fleetSize?: number | null;
     vehicleTypes?: string[] | null;
     serviceRegions?: string[] | null;
+    cargoCategories?: string[] | null;
     deliverySuccessRate?: number | null;
+    expertiseAreas?: string[] | null;
+    availabilityNote?: string | null;
+    bio?: string | null;
 }
 
 interface AuthState {
@@ -48,6 +52,8 @@ export const getDashboardPath = (role?: string) => {
             return '/admin';
         case 'LOGISTICS':
             return '/logistics-dashboard';
+        case 'EXPERT':
+            return '/expert-dashboard';
         case 'CUSTOMER':
         default:
             return '/buyer-dashboard';

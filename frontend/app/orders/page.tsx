@@ -12,6 +12,8 @@ import {
 import dynamic from 'next/dynamic';
 import api, { SOCKET_URL } from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
+import { fetchMyDeliveries } from '@/lib/logistics/api';
+import type { DeliveryRequest } from '@/lib/logistics/types';
 import toast, { Toaster } from 'react-hot-toast';
 
 const DeliveryMap = dynamic(() => import('@/components/DeliveryMap'), {
@@ -182,9 +184,25 @@ function OrdersContent() {
     const [disputeBusy,    setDisputeBusy]    = useState(false);
 
     const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
+    const [logisticsRequests, setLogisticsRequests] = useState<DeliveryRequest[]>([]);
     const router = useRouter();
     const searchParams = useSearchParams();
     const isCheckoutSuccess = searchParams.get('success') === 'true';
+
+    useEffect(() => {
+        if (!isAuthenticated) return;
+        let alive = true;
+        fetchMyDeliveries()
+            .then((data) => {
+                if (alive) setLogisticsRequests(data.requests);
+            })
+            .catch(() => {
+                /* transport linkage is optional decoration on this page */
+            });
+        return () => {
+            alive = false;
+        };
+    }, [isAuthenticated]);
 
     const getOrdersEndpoint = useCallback((role?: string) => (
         role === 'FARMER' ? '/orders/farmer'
@@ -634,6 +652,40 @@ function OrdersContent() {
                                             )}
                                         </div>
                                     )}
+                                    {/* ── Marketplace Transport Link ── */}
+                                    <div style={{ marginTop: '0.85rem', paddingTop: '0.85rem', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                        {(() => {
+                                            const orderRef = `ORD-${String(order.id).slice(0, 8).toUpperCase()}`;
+                                            const linkedReq = logisticsRequests.find(
+                                                (r) =>
+                                                    r.sourceOrderRef === orderRef ||
+                                                    r.sourceOrderRef === order.id ||
+                                                    (r.sourceOrderRef ?? '').includes(String(order.id).slice(0, 8))
+                                            );
+                                            if (linkedReq) {
+                                                return (
+                                                    <>
+                                                        <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                                                            Linked Transport Request: <strong style={{ color: 'var(--text-main)' }}>{linkedReq.referenceNumber}</strong> ({linkedReq.status.replace('_', ' ')})
+                                                        </span>
+                                                        <Link href={`/logistics/deliveries/${linkedReq.id}`} style={{ color: '#34d399', fontSize: '0.82rem', fontWeight: 700, textDecoration: 'underline' }}>
+                                                            Track &amp; Compare Quotations →
+                                                        </Link>
+                                                    </>
+                                                );
+                                            }
+                                            return (
+                                                <>
+                                                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                                                        Arrange independent transport or compare carrier quotations using this order&apos;s details.
+                                                    </span>
+                                                    <Link href={`/logistics/request?orderId=${order.id}`} style={{ color: '#34d399', fontSize: '0.82rem', fontWeight: 700, textDecoration: 'underline' }}>
+                                                        Request Transport Quotations →
+                                                    </Link>
+                                                </>
+                                            );
+                                        })()}
+                                    </div>
                                 </div>
                             )}
                         </div>

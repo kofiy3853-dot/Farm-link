@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { useAuthStore } from '@/lib/store';
-import { Save, Truck, MapPin, ShieldCheck, CheckCircle2, Phone, Building2, User, Navigation } from 'lucide-react';
+import { Save, Truck, MapPin, ShieldCheck, CheckCircle2, Phone, Building2, User, Navigation, RefreshCw } from 'lucide-react';
 import api from '@/lib/api';
 import toast, { Toaster } from 'react-hot-toast';
 import { GHANA_REGIONS } from '@/lib/ghanaRegions';
@@ -12,6 +12,7 @@ import { VEHICLE_TYPES } from '@/lib/vehicleTypes';
 export default function LogisticsProfile() {
     const { user, login } = useAuthStore();
     const [isLoading, setIsLoading] = useState(false);
+    const [avatarUploading, setAvatarUploading] = useState(false);
 
     const [form, setForm] = useState(() => ({
         name: user?.name || '',
@@ -66,6 +67,27 @@ export default function LogisticsProfile() {
         }
     };
 
+    const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { toast.error('Please select an image file'); return; }
+        if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5 MB'); return; }
+        setAvatarUploading(true);
+        try {
+            const fd = new FormData();
+            fd.append('avatar', file);
+            await api.post('/users/profile/avatar', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            const me = await api.get('/auth/me');
+            login(me.data, localStorage.getItem('token') || undefined);
+            toast.success('Profile photo updated!');
+        } catch (error: any) {
+            toast.error(error.response?.data?.error || 'Failed to upload photo');
+        } finally {
+            setAvatarUploading(false);
+            e.target.value = '';
+        }
+    };
+
     const sectionStyle: React.CSSProperties = { padding: '1.5rem' };
     const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' };
 
@@ -89,6 +111,29 @@ export default function LogisticsProfile() {
                     <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.6rem', color: 'var(--text-main)' }}>
                         <Building2 color="#10b981" size={20} /> Operator details
                     </h2>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', marginBottom: '1.25rem', paddingBottom: '1.25rem', borderBottom: '1px solid rgba(255,255,255,0.07)', flexWrap: 'wrap' }}>
+                        <div style={{ position: 'relative', flexShrink: 0 }}>
+                            <div style={{ width: 84, height: 84, borderRadius: '50%', overflow: 'hidden', background: 'linear-gradient(135deg,#10b981,#059669)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2rem', fontWeight: 800, color: '#fff', border: '3px solid rgba(16,185,129,0.3)' }}>
+                                {user?.avatarUrl
+                                    ? <img src={user.avatarUrl} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    : (user?.name?.charAt(0).toUpperCase() || 'L')}
+                            </div>
+                            {avatarUploading && (
+                                <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <RefreshCw size={18} color="#fff" className="animate-spin" />
+                                </div>
+                            )}
+                        </div>
+                        <div>
+                            <p style={{ fontWeight: 600, fontSize: '0.9rem', margin: '0 0 0.25rem', color: 'var(--text-main)' }}>Profile photo</p>
+                            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0 0 0.75rem' }}>Shown on your public transporter profile. JPG, PNG or WebP, max 5 MB.</p>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 1rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', cursor: avatarUploading ? 'not-allowed' : 'pointer', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                                {avatarUploading ? 'Uploading...' : 'Upload photo'}
+                                <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} disabled={avatarUploading} />
+                            </label>
+                        </div>
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '1rem' }}>
                         <div>
                             <label htmlFor="name" style={labelStyle}>Contact person name</label>

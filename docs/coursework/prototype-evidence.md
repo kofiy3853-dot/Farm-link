@@ -76,7 +76,7 @@ Authenticated
 
 ## 5. Data model (from Prisma schema)
 
-Core entities (see `backend/prisma/schema.prisma`): `User` (roles FARMER/CUSTOMER/LOGISTICS/ADMIN), `Product`, `Order`, `DeliveryRoute`, `Transaction` (wallet), `Conversation`/`ConversationMessage`, `Dispute`, `Review` (structure present), `PlatformSettings`.
+Core entities (see `backend/prisma/schema.prisma`): `User` (roles FARMER/CUSTOMER/LOGISTICS/ADMIN), `Product`, `Order`, `DeliveryRoute`, `Transaction` (wallet), `Conversation`/`ConversationMessage`, `Dispute`, `ProductReview` (real buyer reviews; unique per buyer/product), `PlatformSettings`.
 
 Role-specific fields support the coursework's role-based design:
 - Farmer: farmName/farmType/region/district/certifications/primaryProducts.
@@ -93,21 +93,26 @@ Role-specific fields support the coursework's role-based design:
 - Logistics dashboard and driver-reported route updates.
 - Messaging with offer/accept-decline flow.
 - Admin settings persisted in DB and consumed by admin finance UI.
+- Per-product buyer reviews/ratings (1?5 stars, one review per buyer per listing) with real average/distribution computed from stored reviews and "Verified purchase" derived from delivered/completed orders; no seeded reviews.
+- Farmer-side customer relationship view (`/api/crm/customers`, "Customers" tab in the farmer dashboard): buyer profiles, search, order summary and expandable purchase history derived exclusively from the farmer's own real orders; no imported CRM, credit scores or inferred contact lists.
 - Honest UI states for unimplemented capabilities (no payout provider, no live GPS feed, no fabricated ratings).
 
-## 7. Screenshots to capture (place in `screenshots/`)
+## 7. Screenshots captured (`screenshots/`)
 
-Capture these from the running app for the report appendix:
-1. `home.png` — homepage/market overview.
-2. `marketplace.png` — marketplace filters/listings.
-3. `product-detail.png` — product detail with farmer/region.
-4. `checkout.png` — checkout showing honest payment options.
-5. `orders.png` — order tracking/status.
-6. `farmer-dashboard.png` — farmer dashboard.
-7. `wallet.png` — wallet with sandbox notice.
-8. `admin-settings.png` — admin settings page.
-9. `logistics-dashboard.png` — logistics routes view.
-10. `messages.png` — chat/messages.
+These were captured from the running app for the report appendix:
+1. `home.jpg` — homepage/market overview.
+2. `marketplace.jpg` — marketplace filters/listings.
+3. `product-detail.jpg` — product detail with the "Reviews" tab open (buyer review form and honest "No reviews yet" state).
+4. `checkout.jpg` — checkout showing honest payment options.
+5. `orders.jpg` — order tracking/status.
+6. `farmer-dashboard.jpg` — farmer dashboard.
+7. `wallet.jpg` — wallet with sandbox notice.
+8. `admin-settings.jpg` — admin settings page.
+9. `logistics-dashboard.jpg` — logistics routes view.
+10. `messages.jpg` — chat/messages.
+11. `farmer-customers.jpg` — farmer dashboard "Customers" tab with buyer profile and expanded order history.
+
+All screenshots were captured from the running prototype (`http://localhost:3000`, browser viewport) against the development database in this workspace.
 
 ## 8. Iteration notes (honesty fixes made during prototype hardening)
 
@@ -115,7 +120,7 @@ Capture these from the running app for the report appendix:
 |---|---|---|
 | Checkout implied MoMo/bank settlement existed | Replaced with "FarmLink wallet (escrow)" vs "Pay on delivery (no funds collected)" | No payment provider integrated |
 | Delivery routes stored fake Accra coordinates | Store null coordinates when no geocoding exists | Prevents fabricated map locations |
-| Users defaulted to 5.0 rating with no rating system | Default rating 0; UI shows "No ratings" | Avoid fabricated trust signals |
+| Users defaulted to 5.0 rating with no rating system | Default rating 0; UI shows "No ratings"; added real `ProductReview` system (buyer-only, one per product, verified-purchase derived from orders) | Avoid fabricated trust signals while enabling genuine per-product reviews |
 | "Ecosystem Health Score" was arbitrary | Removed invented score; kept real counts | Metrics must be explainable |
 | "Rising/Falling" price labels were quantity thresholds | Re-labelled as demand signal (High/Steady/Low demand) | Avoid fake price-trend claim |
 | Profit estimator called "forecast" | Re-labelled as current average listing price | No historical forecast model |
@@ -126,5 +131,6 @@ Capture these from the running app for the report appendix:
 - No live Mobile Money/bank API; wallet is a sandbox ledger.
 - No automatic GPS/geocoding; tracking is driver-reported.
 - No production identity verification provider/KYC integration.
-- Review/rating system not yet collecting real reviews.
+- No real buyer reviews have been submitted yet; the review endpoint and UI are live but no reviews are seeded (the page displays "No reviews yet" / `—` until a buyer submits one).
+- The farmer CRM is scoped to buyers with recorded orders on the farmer's own listings; it does not import external contacts or compute credit/payment-reliability scores.
 - AI features depend on external model configuration and are optional.

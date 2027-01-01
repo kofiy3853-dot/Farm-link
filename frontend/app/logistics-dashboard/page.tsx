@@ -2,8 +2,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { useAuthStore } from '@/lib/store';
-import { Truck, MapPin, Clock, Wallet, Navigation, User, ArrowRight, Package } from 'lucide-react';
+import { Truck, MapPin, Clock, Wallet, Navigation, User, ArrowRight, Package, ClipboardList } from 'lucide-react';
 import Link from 'next/link';
 import api from '@/lib/api';
 
@@ -127,16 +128,67 @@ export default function LogisticsDashboardHome() {
 
     return (
         <div className="logistics-page animate-fade-in">
-            <div className="logistics-header">
-                <div>
-                    <p className="logistics-eyebrow">Logistics Dashboard</p>
-                    <h1 className="logistics-title">Welcome back, {user?.name || 'Driver'}</h1>
-                    <p className="logistics-subtitle">Overview of your fleet operations and delivery activity.</p>
+            <section
+                className="glass-card"
+                style={{
+                    padding: 'clamp(1.25rem, 3vw, 1.75rem)',
+                    marginBottom: '1.75rem',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+                    gap: 'clamp(1.25rem, 3vw, 2rem)',
+                    alignItems: 'center',
+                    border: '1px solid rgba(16, 185, 129, 0.22)',
+                }}
+            >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    <p className="logistics-eyebrow" style={{ color: '#34d399', margin: 0 }}>
+                        Agricultural Transportation &amp; Delivery
+                    </p>
+                    <h1 className="logistics-title" style={{ margin: 0 }}>
+                        Welcome back, {user?.name || 'Driver'}
+                    </h1>
+                    <p className="logistics-subtitle" style={{ margin: 0, maxWidth: 520, lineHeight: 1.6 }}>
+                        Coordinate farm-to-market produce deliveries, respond to transport requests, and track every shipment from pickup confirmation to buyer receipt.
+                    </p>
+                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+                        <Link
+                            href="/logistics-dashboard/routes"
+                            className="btn-primary"
+                            style={{ gap: '0.5rem', textDecoration: 'none' }}
+                        >
+                            <Navigation size={16} /> Open Dispatch
+                        </Link>
+                        <Link
+                            href="/logistics-dashboard/requests"
+                            className="btn-secondary"
+                            style={{ gap: '0.5rem', textDecoration: 'none' }}
+                        >
+                            <ClipboardList size={16} /> Transport Requests
+                        </Link>
+                    </div>
                 </div>
-                <Link href="/logistics-dashboard/routes" className="btn-primary" style={{ gap: '0.5rem', background: 'linear-gradient(135deg,#8b5cf6,#7c3aed)', boxShadow: '0 4px 14px rgba(139,92,246,0.25)' }}>
-                    <Navigation size={16} /> Open Dispatch
-                </Link>
-            </div>
+
+                <div
+                    style={{
+                        position: 'relative',
+                        width: '100%',
+                        aspectRatio: '16 / 10',
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                        border: '1px solid rgba(16, 185, 129, 0.25)',
+                        background: 'rgba(13, 17, 16, 0.5)',
+                    }}
+                >
+                    <Image
+                        src="/images/logistics-hero-truck.jpg"
+                        alt="Agricultural produce delivery truck carrying maize sacks, tomato crates, and plantains across Ghana"
+                        fill
+                        priority
+                        sizes="(max-width: 900px) 100vw, 480px"
+                        style={{ objectFit: 'cover' }}
+                    />
+                </div>
+            </section>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem', marginBottom: '1.75rem' }}>
                 {statCards.map((card) => (

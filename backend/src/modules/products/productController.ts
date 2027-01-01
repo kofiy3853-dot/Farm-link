@@ -43,6 +43,11 @@ export class ProductController {
         res.json(products);
     });
 
+    static getDeals = asyncHandler(async (_req: Request, res: Response) => {
+        const deals = await ProductService.getDeals();
+        res.json(deals);
+    });
+
     static getById = asyncHandler(async (req: Request, res: Response) => {
         const product = await ProductService.getProductById(req.params.id as string);
         if (!product) {

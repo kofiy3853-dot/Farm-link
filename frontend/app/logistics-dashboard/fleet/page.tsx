@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Truck, Plus, CheckCircle, Anchor, Trash2, X, Snowflake } from 'lucide-react';
+import { Truck, Plus, CheckCircle, Anchor, Trash2, X, Snowflake, Camera, RefreshCw } from 'lucide-react';
 import api from '@/lib/api';
 import toast, { Toaster } from 'react-hot-toast';
 import { VEHICLE_TYPES } from '@/lib/vehicleTypes';
@@ -14,6 +14,7 @@ interface Vehicle {
     capacityMT: number;
     isColdStorage: boolean;
     insuranceExpiry?: string;
+    imageUrl?: string | null;
     status: string;
 }
 
@@ -23,6 +24,7 @@ export default function FleetManagementPage() {
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [busyVehicleId, setBusyVehicleId] = useState<string | null>(null);
+    const [uploadingVehicleId, setUploadingVehicleId] = useState<string | null>(null);
 
     const [licensePlate, setLicensePlate] = useState('');
     const [vehicleType, setVehicleType] = useState<string>(VEHICLE_TYPES[2]);
@@ -114,6 +116,24 @@ export default function FleetManagementPage() {
         }
     };
 
+    const handleVehicleImage = async (id: string, file?: File) => {
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { toast.error('Please select an image file'); return; }
+        if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5 MB'); return; }
+        setUploadingVehicleId(id);
+        try {
+            const fd = new FormData();
+            fd.append('image', file);
+            await api.post(`/vehicles/${id}/image`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+            toast.success('Vehicle photo uploaded');
+            await fetchVehicles();
+        } catch (error: any) {
+            toast.error(error.response?.data?.error || 'Failed to upload vehicle photo');
+        } finally {
+            setUploadingVehicleId(null);
+        }
+    };
+
     if (isLoading) {
         return (
             <div className="logistics-page" style={{ padding: '3rem', textAlign: 'center' }}>
@@ -181,7 +201,7 @@ export default function FleetManagementPage() {
                     <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 680 }}>
                         <thead>
                             <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
-                                {['License Plate', 'Type', 'Capacity', 'Insurance Expiry', 'Status', 'Actions'].map((h) => (
+                                {['Vehicle', 'Type', 'Capacity', 'Insurance Expiry', 'Status', 'Actions'].map((h) => (
                                     <th key={h} style={{ padding: '0.9rem 1rem', textAlign: h === 'Actions' ? 'right' : 'left', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{h}</th>
                                 ))}
                             </tr>
@@ -197,15 +217,35 @@ export default function FleetManagementPage() {
                             ) : vehicles.map((vehicle) => {
                                 const st = statusStyle(vehicle.status);
                                 const busy = busyVehicleId === vehicle.id;
+                                const uploading = uploadingVehicleId === vehicle.id;
                                 return (
                                     <tr key={vehicle.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                                        <td style={{ padding: '1rem', fontWeight: 700, color: 'var(--text-main)', letterSpacing: '0.03em' }}>{vehicle.licensePlate}</td>
+                                        <td style={{ padding: '1rem' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                                <div style={{ width: 56, height: 42, borderRadius: 10, overflow: 'hidden', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, position: 'relative' }}>
+                                                    {vehicle.imageUrl ? (
+                                                        <img src={vehicle.imageUrl} alt={vehicle.vehicleType} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                    ) : (
+                                                        <Truck size={18} color="var(--text-muted)" />
+                                                    )}
+                                                    {uploading && (
+                                                        <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                            <RefreshCw size={14} color="#fff" className="animate-spin" />
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontWeight: 700, color: 'var(--text-main)', letterSpacing: '0.03em' }}>{vehicle.licensePlate}</div>
+                                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{vehicle.imageUrl ? 'Photo added' : 'No photo yet'}</div>
+                                                </div>
+                                            </div>
+                                        </td>
                                         <td style={{ padding: '1rem', color: 'var(--text-main)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                                 <span>{vehicle.vehicleType}</span>
                                                 {vehicle.isColdStorage && (
-                                                    <span style={{ padding: '0.15rem 0.45rem', borderRadius: 6, fontSize: '0.65rem', fontWeight: 800, background: 'rgba(96,165,250,0.12)', color: '#60a5fa' }}>
-                                                        COLD
+                                                    <span style={{ padding: '0.15rem 0.45rem', borderRadius: 6, fontSize: '0.65rem', fontWeight: 800, background: 'rgba(96,165,250,0.12)', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                        <Snowflake size={10} /> COLD
                                                     </span>
                                                 )}
                                             </div>
@@ -236,15 +276,22 @@ export default function FleetManagementPage() {
                                             </button>
                                         </td>
                                         <td style={{ padding: '1rem', textAlign: 'right' }}>
-                                            <button
-                                                type="button"
-                                                disabled={busy}
-                                                onClick={() => void handleDelete(vehicle.id)}
-                                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: busy ? 'not-allowed' : 'pointer', padding: '0.4rem', borderRadius: 8 }}
-                                                title="Remove Vehicle"
-                                            >
-                                                <Trash2 size={17} />
-                                            </button>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.65rem', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)', color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600, cursor: uploading ? 'not-allowed' : 'pointer' }} title="Upload vehicle photo">
+                                                    <Camera size={14} />
+                                                    {vehicle.imageUrl ? 'Change' : 'Photo'}
+                                                    <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} disabled={uploading} onChange={(e) => { void handleVehicleImage(vehicle.id, e.target.files?.[0]); e.target.value = ''; }} />
+                                                </label>
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => void handleDelete(vehicle.id)}
+                                                    style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: busy ? 'not-allowed' : 'pointer', padding: '0.4rem', borderRadius: 8 }}
+                                                    title="Remove Vehicle"
+                                                >
+                                                    <Trash2 size={17} />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 );

@@ -13,7 +13,7 @@ This folder contains coursework deliverables prepared for the BTECH Project Work
 | `presentation-slides.md` | 10–15 slide presentation outline/content |
 | `implementation-log.md` | "Document everything" log (what was built, verified, and when) |
 | `ai-disclosure.md` | Generative AI use disclosure (required by the brief) |
-| `screenshots/` | Captured prototype screenshots (to be populated) |
+| `screenshots/` | 11 captured prototype screenshots (`.jpg`, see `prototype-evidence.md` §7) |
 
 ## Important academic-integrity notes (read first)
 

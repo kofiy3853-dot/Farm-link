@@ -8,7 +8,7 @@ import {
     Building2, FileCheck, ShieldCheck, CheckCircle, Clock,
     Star, TrendingUp, Package, Wallet, MessageSquare,
     Settings, Home, BarChart2, ChevronRight, AlertTriangle,
-    ShoppingBag, Leaf,
+    ShoppingBag, Leaf, Menu, X, Truck, MapPin, Heart,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
@@ -78,18 +78,33 @@ function QuickLinkCard({ href, icon: Icon, label, sub, color }: {
    MAIN PAGE
 ══════════════════════════════════════════════════════════════ */
 export default function BuyerDashboardPage() {
-    const [isLoading,       setIsLoading]       = useState(true);
+    const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
+    const router = useRouter();
+
     const [activeTab,       setActiveTab]        = useState('OVERVIEW');
+    const [sidebarOpen,     setSidebarOpen]      = useState(false);
     const [isSavingProfile, setIsSavingProfile]  = useState(false);
     const [walletBalance,   setWalletBalance]    = useState<number | null>(null);
     const [recentOrders,    setRecentOrders]     = useState<any[]>([]);
-    const [profileData,     setProfileData]      = useState({
-        name: '', phone: '', businessName: '', industryType: 'Retailer',
-        region: '', district: '', community: '', businessLicense: '',
-    });
+    const [profileDraft,    setProfileDraft]     = useState<Partial<{
+        name: string; phone: string; businessName: string; industryType: string;
+        region: string; district: string; community: string; businessLicense: string;
+    }>>({});
 
-    const { user, isAuthenticated, isLoading: authLoading } = useAuthStore();
-    const router = useRouter();
+    const profileData = {
+        name:            profileDraft.name            ?? user?.name            ?? '',
+        phone:           profileDraft.phone           ?? user?.phone           ?? '',
+        businessName:    profileDraft.businessName    ?? user?.businessName    ?? '',
+        industryType:    profileDraft.industryType    ?? user?.industryType    ?? 'Retailer',
+        region:          profileDraft.region          ?? user?.region          ?? '',
+        district:        profileDraft.district        ?? user?.district        ?? '',
+        community:       profileDraft.community       ?? user?.community       ?? '',
+        businessLicense: profileDraft.businessLicense ?? user?.businessLicense ?? '',
+    };
+
+    const setProfileData = (next: typeof profileData) => {
+        setProfileDraft(next);
+    };
 
     /* ── auth guard ── */
     useEffect(() => {
@@ -97,29 +112,16 @@ export default function BuyerDashboardPage() {
         if (!isAuthenticated) { router.push('/login'); return; }
         if (user?.role === 'FARMER') { router.push('/dashboard'); return; }
         if (user?.role === 'ADMIN')  { router.push('/admin');     return; }
-        if (user) {
-            setProfileData({
-                name:            user.name             || '',
-                phone:           (user as any).phone   || '',
-                businessName:    user.businessName     || '',
-                industryType:    user.industryType     || 'Retailer',
-                region:          (user as any).region  || '',
-                district:        user.district         || '',
-                community:       (user as any).community || '',
-                businessLicense: user.businessLicense  || '',
-            });
-            fetchSideData();
-        }
-        setIsLoading(false);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [authLoading, isAuthenticated, user, router]);
+        if (user?.role === 'LOGISTICS') { router.push('/logistics-dashboard'); return; }
+        if (user?.role === 'EXPERT') { router.push('/expert-dashboard'); return; }
+        if (!user) return;
 
-    const fetchSideData = async () => {
-        try {
-            const [walletRes, ordersRes] = await Promise.allSettled([
-                api.get('/wallet'),
-                api.get('/orders/customer'),
-            ]);
+        let alive = true;
+        Promise.allSettled([
+            api.get('/wallet'),
+            api.get('/orders/customer'),
+        ]).then(([walletRes, ordersRes]) => {
+            if (!alive) return;
             if (walletRes.status === 'fulfilled') {
                 const w = walletRes.value.data;
                 setWalletBalance((w.wallet ?? w)?.balance ?? null);
@@ -131,8 +133,12 @@ export default function BuyerDashboardPage() {
                     : Array.isArray(payload?.data)   ? payload.data : [];
                 setRecentOrders(list.slice(0, 5));
             }
-        } catch { /* silent — overview still renders */ }
-    };
+        }).catch(() => { /* silent — overview still renders */ });
+
+        return () => { alive = false; };
+    }, [authLoading, isAuthenticated, user, router]);
+
+    const isLoading = authLoading;
 
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -171,30 +177,27 @@ export default function BuyerDashboardPage() {
        RENDER
     ════════════════════════════════════════════════════════════ */
     return (
-        <div style={{ display: 'flex', minHeight: 'calc(100vh - 80px)' }}>
+        <div className="buyer-shell">
             <Toaster position="top-right" toastOptions={{ style: { background: '#1e2522', color: '#fff' } }} />
 
+            <div
+                className={`buyer-overlay ${sidebarOpen ? 'open' : ''}`}
+                onClick={() => setSidebarOpen(false)}
+                aria-hidden="true"
+            />
+
             {/* ── SIDEBAR ── */}
-            <aside style={{
-                width: 220, flexShrink: 0,
-                background: 'rgba(15,20,18,0.95)',
-                borderRight: '1px solid rgba(255,255,255,0.06)',
-                display: 'flex', flexDirection: 'column',
-                padding: '2rem 0',
-                position: 'sticky', top: 80,
-                height: 'calc(100vh - 80px)',
-                overflowY: 'auto', zIndex: 10,
-            }}>
+            <aside className={`buyer-sidebar ${sidebarOpen ? 'open' : ''}`}>
                 {/* Identity */}
-                <div style={{ padding: '0 1.25rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ padding: '0 1.25rem 1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                         <div style={{ width: 40, height: 40, borderRadius: '12px', overflow: 'hidden', background: 'linear-gradient(135deg,#3b82f6,#2563eb)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.1rem', color: '#fff', flexShrink: 0 }}>
                             {user?.avatarUrl
                                 ? <img src={user.avatarUrl} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                 : (user?.name?.charAt(0).toUpperCase() || 'B')
                             }
                         </div>
-                        <div>
+                        <div style={{ minWidth: 0 }}>
                             <p style={{ fontWeight: 700, fontSize: '0.82rem', margin: 0, lineHeight: 1.3, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 130 }}>
                                 {profileData.businessName || user?.name || 'My Business'}
                             </p>
@@ -205,6 +208,16 @@ export default function BuyerDashboardPage() {
                             </p>
                         </div>
                     </div>
+                    {sidebarOpen && (
+                        <button
+                            type="button"
+                            onClick={() => setSidebarOpen(false)}
+                            aria-label="Close menu"
+                            style={{ background: 'rgba(255,255,255,0.06)', border: 'none', color: 'var(--text-muted)', width: 30, height: 30, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        >
+                            <X size={15} />
+                        </button>
+                    )}
                 </div>
 
                 {/* Nav */}
@@ -213,7 +226,7 @@ export default function BuyerDashboardPage() {
                         const Icon   = tab.icon;
                         const active = activeTab === tab.id;
                         return (
-                            <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
+                            <button key={tab.id} onClick={() => { setActiveTab(tab.id); setSidebarOpen(false); }} style={{
                                 display: 'flex', alignItems: 'center', gap: '0.65rem',
                                 padding: '0.6rem 0.75rem', borderRadius: '10px', border: 'none',
                                 cursor: 'pointer', fontSize: '0.875rem', fontWeight: active ? 700 : 500,
@@ -240,7 +253,20 @@ export default function BuyerDashboardPage() {
             </aside>
 
             {/* ── MAIN ── */}
-            <main style={{ flex: 1, minWidth: 0, padding: 'clamp(1.5rem,3vw,2.5rem)', overflowX: 'hidden' }}>
+            <div className="buyer-main-wrap">
+                <div className="buyer-mobile-bar">
+                    <button
+                        type="button"
+                        onClick={() => setSidebarOpen(true)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.45rem 0.8rem', borderRadius: 10, border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.04)', color: 'var(--text-main)', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                        <Menu size={16} /> Menu
+                    </button>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                        {NAV_TABS.find(t => t.id === activeTab)?.label || 'Buyer Portal'}
+                    </span>
+                </div>
+                <main style={{ flex: 1, minWidth: 0, padding: 'clamp(1.5rem,3vw,2.5rem)', overflowX: 'hidden' }}>
 
                 {/* ───── OVERVIEW ───── */}
                 {activeTab === 'OVERVIEW' && (
@@ -355,6 +381,10 @@ export default function BuyerDashboardPage() {
                                 {/* Quick links */}
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                                     <QuickLinkCard href="/orders"      icon={Package}       label="My Orders"      sub="Track & manage orders"     color="#3b82f6" />
+                                    <QuickLinkCard href="/wishlist"    icon={Heart}         label="Saved Wishlist" sub="Cross-device saved produce" color="#ef4444" />
+                                    <QuickLinkCard href="/logistics/deliveries" icon={Truck} label="My Deliveries" sub="Compare quotes & shipments" color="#10b981" />
+                                    <QuickLinkCard href="/logistics/request" icon={MapPin} label="Request Transport" sub="Post standalone haulage" color="#34d399" />
+                                    <QuickLinkCard href="/logistics/transporters" icon={Truck} label="Find a Transporter" sub="Browse verified carriers" color="#60a5fa" />
                                     <QuickLinkCard href="/wallet"      icon={Wallet}        label="Digital Wallet" sub="Balance, escrow & history"  color="#10b981" />
                                     <QuickLinkCard href="/messages"    icon={MessageSquare} label="Negotiations"   sub="Chat & counter-offers"      color="#8b5cf6" />
                                     <QuickLinkCard href="/marketplace" icon={TrendingUp}    label="Marketplace"    sub="Browse fresh listings"      color="#f59e0b" />
@@ -519,6 +549,7 @@ export default function BuyerDashboardPage() {
                     </div>
                 )}
             </main>
+            </div>
         </div>
     );
 }
