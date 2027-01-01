@@ -592,7 +592,7 @@ export default function Home() {
               featuredProducts.map((p) => (
                 <div
                   key={p.id}
-                  className="glass-card"
+                  className="glass-card hm-product-card"
                   style={{
                     padding: '0',
                     overflow: 'hidden',

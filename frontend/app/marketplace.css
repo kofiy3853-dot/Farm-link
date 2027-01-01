@@ -573,5 +573,10 @@
 }
 
 @media (max-width: 480px) {
-  .mp-grid { grid-template-columns: 1fr; }
+  .mp-grid { grid-template-columns: 1fr; gap: 0.9rem; }
+  .mp-card-img { height: 170px; }
+  .mp-card-body { padding: 11px 12px 13px; gap: 5px; }
+  .mp-card-title { font-size: 0.95rem; }
+  .mp-price-val { font-size: 1rem; }
+  .mp-btn-buy, .mp-btn-quote { padding: 9px 8px; font-size: 0.76rem; }
 }
