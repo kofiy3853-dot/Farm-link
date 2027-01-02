@@ -1,7 +1,7 @@
 ﻿.hlb-section {
   padding: 0 clamp(1.25rem, 5vw, 8rem);
-  margin: 0.5rem auto 0;
-  max-width: 1760px;
+  margin: clamp(0.5rem, 1.5vw, 1rem) auto 0;
+  max-width: 1600px;
 }
 
 .hlb-banner {

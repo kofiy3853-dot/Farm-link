@@ -249,11 +249,6 @@ export const resolveDisputeSchema = z.object({
 // Wallet
 // ---------------------------------------------------------------------------
 
-export const simulateWalletSchema = z.object({
-    amount: positiveNumberish.pipe(z.number().max(1_000_000, 'Amount is too large')),
-    reference: optionalString(120),
-});
-
 export const withdrawWalletSchema = z.object({
     amount: positiveNumberish.pipe(z.number().max(1_000_000, 'Amount is too large')),
     reference: optionalString(120),

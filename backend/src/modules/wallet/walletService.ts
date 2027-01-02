@@ -197,36 +197,4 @@ export class WalletService {
         });
     }
 
-    /** Demo-only wallet top-up. Callers must guard with `env.demoMode`. */
-    static async simulateDeposit(userId: string, amount: number, reference?: string) {        const rounded = roundMoney(amount);
-        if (!Number.isFinite(rounded) || rounded <= 0) {
-            throw new AppError(400, 'Amount must be greater than 0', 'INVALID_AMOUNT');
-        }
-
-        const wallet = await prisma.wallet.upsert({
-            where: { userId },
-            create: { userId, balance: 0, escrowBalance: 0 },
-            update: {},
-        });
-        if (!wallet) throw unauthorized('Wallet not found');
-
-        const [updatedWallet] = await prisma.$transaction([
-            prisma.wallet.update({
-                where: { id: wallet.id },
-                data: { balance: { increment: rounded } },
-            }),
-            prisma.transaction.create({
-                data: {
-                    walletId: wallet.id,
-                    amount: rounded,
-                    type: 'DEPOSIT',
-                    status: 'COMPLETED',
-                    reference: reference ?? `SIM-${Date.now()}`,
-                    description: 'Simulated wallet funding (demo mode)',
-                },
-            }),
-        ]);
-
-        return updatedWallet;
-    }
 }

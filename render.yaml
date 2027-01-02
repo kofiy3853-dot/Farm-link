@@ -51,10 +51,6 @@ services:
       - key: NEWS_FETCH_ENABLED
         value: true
 
-      # Safety: never allow wallet top-ups or demo seeds in production
-      - key: DEMO_MODE
-        value: false
-
       - key: LOG_LEVEL
         value: info
 

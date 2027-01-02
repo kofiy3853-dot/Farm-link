@@ -189,7 +189,6 @@ function serializeQuotation(q: {
         validUntil: day(q.validUntil) ?? '',
         status: q.status,
         createdAt: q.createdAt.toISOString(),
-        isDemoData: false,
     };
 }
 
@@ -277,7 +276,6 @@ function serializeRequest(req: {
         timeline: (req.events ?? []).map(serializeEvent),
         createdAt: req.createdAt.toISOString(),
         updatedAt: req.updatedAt.toISOString(),
-        isDemoData: false,
     };
 }
 
@@ -385,7 +383,6 @@ function serializeTransporterProfile(user: {
             completedAt: string;
             status: 'DELIVERED' | 'IN_TRANSIT';
         }>,
-        isDemoData: false,
     };
 }
 
@@ -453,6 +450,10 @@ export class MarketplaceController {
         const counts = await deliveredCounts(users.map((u) => u.id));
 
         let profiles = users.map((u) => serializeTransporterProfile(u, counts.get(u.id) ?? 0));
+
+        // Exclude demo or misconfigured profiles that have no vehicle with a
+        // positive capacity — they would show "0 MT" and mislead requesters.
+        profiles = profiles.filter((p) => p.maxCapacityMT > 0);
 
         if (query.search) {
             const q = query.search.toLowerCase();

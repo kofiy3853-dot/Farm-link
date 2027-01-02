@@ -161,7 +161,6 @@ export function QuotationComparison({
 
               <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                 Valid until: <strong style={{ color: 'var(--text-main)' }}>{q.validUntil}</strong>
-                {q.isDemoData && ' · Demonstration Quotation'}
               </div>
 
               {canDecide && isPending && !selectedQuotationId && (

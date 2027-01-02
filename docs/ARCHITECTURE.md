@@ -67,7 +67,6 @@ FarmLink/
 │   │   └── utils/               # AppError, jwt, money, pagination, response, validators
 │   ├── prisma/schema.prisma     # MongoDB data model
 │   ├── seedAdmin.ts             # admin bootstrap (prod-safe)
-│   ├── seedData.ts              # demo data (refuses to run in production)
 │   └── API_DOCUMENTATION.md     # ⚠ outdated, see header
 ├── frontend/
 │   ├── app/                     # Next.js App Router pages (~25 routes)
@@ -224,7 +223,6 @@ production-specific safety rules:
 | `DATABASE_URL` | Required (MongoDB connection string) |
 | `FRONTEND_URL` | Required in production; comma-separated CORS allow-list |
 | `JWT_EXPIRES_IN`, `JWT_ISSUER`, `JWT_AUDIENCE` | Default `7d` / `farmlink` / `farmlink-app` |
-| `DEMO_MODE` | Defaults to `false` in production |
 | `NEWS_FETCH_ENABLED` | Defaults to `false` in production |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Optional AI assistant (OpenRouter) |
 | `CLOUDINARY_*` | Media storage |
@@ -357,7 +355,7 @@ healthCheckPath: /health
 `/health` performs a cheap indexed lookup (`prisma.user.findFirst`) and returns `200 { database: "connected" }`
 or `503 { database: "disconnected" }` without leaking driver messages.
 
-Production safeguards in config: required `FRONTEND_URL`, generated `JWT_SECRET`, `DEMO_MODE=false`,
+Production safeguards in config: required `FRONTEND_URL`, generated `JWT_SECRET`,
 `NEWS_FETCH_ENABLED=false`, and a hard failure if MongoDB is not a replica set.
 
 ---

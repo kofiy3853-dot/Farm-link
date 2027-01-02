@@ -9,6 +9,7 @@ export class AgricNewsController {
         const take = Number.isFinite(requested) ? Math.min(Math.max(1, Math.floor(requested)), 100) : 20;
 
         const news = await prisma.agricNews.findMany({
+            where: { url: { not: { startsWith: 'https://farmlink.example/mock/' } } },
             orderBy: { published_at: 'desc' },
             take,
         });
@@ -22,7 +23,10 @@ export class AgricNewsController {
         const take = Number.isFinite(requested) ? Math.min(Math.max(1, Math.floor(requested)), 100) : 20;
 
         const news = await prisma.agricNews.findMany({
-            where: { category: { contains: category, mode: 'insensitive' } },
+            where: {
+                category: { contains: category, mode: 'insensitive' },
+                url: { not: { startsWith: 'https://farmlink.example/mock/' } },
+            },
             orderBy: { published_at: 'desc' },
             take,
         });
@@ -31,8 +35,11 @@ export class AgricNewsController {
     });
 
     static getNewsArticle = asyncHandler(async (req: Request, res: Response) => {
-        const article = await prisma.agricNews.findUnique({
-            where: { id: req.params.id as string },
+        const article = await prisma.agricNews.findFirst({
+            where: {
+                id: req.params.id as string,
+                url: { not: { startsWith: 'https://farmlink.example/mock/' } },
+            },
         });
 
         if (!article) {
@@ -43,24 +50,16 @@ export class AgricNewsController {
         res.json({ article });
     });
 
-    // Dev-only: wipe mock articles and trigger a fresh fetch immediately.
-    // Only available when NEWS_API_KEY is set and NODE_ENV !== 'production'.
+    // Dev-only: trigger a fresh fetch from the configured news API.
     static refreshNews = asyncHandler(async (_req: Request, res: Response) => {
         if (process.env.NODE_ENV === 'production') {
             res.status(403).json({ error: 'Not available in production' });
             return;
         }
 
-        // Delete articles whose URLs are the stable mock placeholders
-        const deleted = await prisma.agricNews.deleteMany({
-            where: { url: { startsWith: 'https://farmlink.example/mock/' } },
-        });
-
         // Fire-and-forget — fetch will log its own progress
         void fetchAndProcessNews();
 
-        res.json({
-            message: `Deleted ${deleted.count} mock article(s). Fresh fetch started — check server logs.`,
-        });
+        res.json({ message: 'Fresh news fetch started — check server logs.' });
     });
 }

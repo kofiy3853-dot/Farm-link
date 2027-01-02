@@ -291,7 +291,7 @@ export class InsightsController {
     static getHomepageStats = asyncHandler(async (_req: Request, res: Response) => {
         const [totalListings, activeFarmers, ordersInTransit, regionGroups] = await Promise.all([
             prisma.product.count({ where: { isSoldOut: false } }),
-            prisma.user.count({ where: { role: 'FARMER' } }),
+            prisma.user.count({ where: { role: 'FARMER', products: { some: { isSoldOut: false } } } }),
             prisma.order.count({ where: { status: { in: ['processing', 'packed', 'shipped'] } } }),
             prisma.product.groupBy({
                 by: ['region'],

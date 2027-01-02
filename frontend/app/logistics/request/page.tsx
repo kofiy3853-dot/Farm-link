@@ -272,8 +272,42 @@ function RequestTransportContent() {
         </div>
       )}
 
+      {/* Step progress indicator */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
+        {[
+          { n: 1, label: 'Fill in details' },
+          { n: 2, label: 'Review & confirm' },
+          { n: 3, label: 'Request posted' },
+        ].map((step, idx) => {
+          const active = reviewMode ? step.n === 2 : step.n === 1;
+          const done = reviewMode && step.n === 1;
+          return (
+            <div key={step.n} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: '0.5rem',
+                opacity: active || done ? 1 : 0.4,
+              }}>
+                <div style={{
+                  width: 26, height: 26, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 700, fontSize: '0.78rem',
+                  background: done ? '#10b981' : active ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.06)',
+                  border: `1px solid ${done || active ? '#10b981' : 'rgba(255,255,255,0.12)'}`,
+                  color: done ? '#fff' : active ? '#10b981' : 'var(--text-muted)',
+                }}>
+                  {done ? '✓' : step.n}
+                </div>
+                <span style={{ fontSize: '0.82rem', fontWeight: active ? 600 : 400, color: active ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                  {step.label}
+                </span>
+              </div>
+              {idx < 2 && <div style={{ width: 32, height: 1, background: 'rgba(255,255,255,0.1)' }} />}
+            </div>
+          );
+        })}
+      </div>
+
       {!isAuthenticated && (
-        <div className="fl-log-demo-banner">
+        <div className="fl-log-notice-banner">
           <AlertCircle size={18} color="#fbbf24" style={{ flexShrink: 0 }} />
           <span>
             You're not signed in. Sign in to post this request to live carriers and link it to your orders.{' '}
@@ -668,11 +702,13 @@ function RequestTransportContent() {
                   onChange={(e) => setSelectedTransporterId(e.target.value)}
                 >
                   <option value="">Broadcast to all eligible independent transporters</option>
-                  {transporters.map((tr) => (
-                    <option key={tr.id} value={tr.id}>
-                      {tr.businessName} ({tr.baseRegion}, up to {tr.maxCapacityMT} MT)
-                    </option>
-                  ))}
+                  {transporters
+                    .filter((tr) => tr.maxCapacityMT > 0)
+                    .map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.businessName} ({tr.baseRegion}, up to {tr.maxCapacityMT} MT)
+                      </option>
+                    ))}
                 </select>
               </div>
 

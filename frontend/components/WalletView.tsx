@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import {
     Wallet, ShieldCheck, ArrowDownLeft, ArrowUpRight,
     CreditCard, Landmark, Clock, ArrowLeft,
-    RefreshCw, CheckCircle, X, TrendingUp, Banknote,
+    RefreshCw, X, TrendingUp, Banknote,
     ChevronRight, AlertTriangle,
 } from 'lucide-react';
 import { getDashboardPath, useAuthStore } from '@/lib/store';
@@ -97,27 +97,6 @@ export default function WalletView({ embeddedInDashboard = false }: { embeddedIn
             });
         return () => { alive = false; };
     }, [isAuthenticated, isLoading, router]);
-
-    const handleDeposit = async () => {
-        const val = parseFloat(amount);
-        if (!val || val <= 0) { toast.error('Enter a valid amount'); return; }
-        setIsBusy(true);
-        try {
-            await api.post('/wallet/simulate', {
-                amount: val,
-                type: 'DEPOSIT',
-                reference: `SANDBOX-${Date.now()}`,
-            });
-            toast.success('Demo funds added to your wallet.');
-            setModal(null);
-            setAmount('');
-            await fetchWalletData();
-        } catch (e: any) {
-            toast.error(e.response?.data?.error || 'Deposit failed');
-        } finally {
-            setIsBusy(false);
-        }
-    };
 
     const handleWithdraw = async () => {
         const val = parseFloat(amount);
@@ -251,7 +230,7 @@ export default function WalletView({ embeddedInDashboard = false }: { embeddedIn
                         {fmt(wallet.balance ?? 0)}
                     </p>
                     <p style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
-                        {isPayoutRole ? 'Ready to withdraw via MoMo' : 'Ready for procurement'}
+                        {isPayoutRole ? 'Payout requests are recorded as pending' : 'Ready for procurement'}
                     </p>
                     {isPayoutRole ? (
                         <button type="button" onClick={() => setModal('withdraw')} style={{ marginTop: '1.1rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: '8px', padding: '5px 12px', cursor: 'pointer' }}>
@@ -407,43 +386,22 @@ export default function WalletView({ embeddedInDashboard = false }: { embeddedIn
                             <div style={{ width: 36, height: 36, borderRadius: '10px', background: 'rgba(16,185,129,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                 <Landmark size={17} color="var(--primary-color)" />
                             </div>
-                            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Load Funds (Sandbox)</h2>
+                            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Load Funds</h2>
                         </div>
 
                         <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', padding: '0.8rem 0.9rem', borderRadius: '12px', background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)', marginBottom: '1.25rem' }}>
                             <AlertTriangle size={16} color="#f59e0b" style={{ flexShrink: 0, marginTop: '1px' }} />
                             <p style={{ fontSize: '0.8rem', lineHeight: 1.55, color: 'var(--text-muted)', margin: 0 }}>
-                                <strong style={{ color: '#f59e0b' }}>Sandbox wallet.</strong> No MoMo or bank transfer takes place — FarmLink has no payment provider connected. Whatever you enter is credited to your demo balance straight away.
+                                <strong style={{ color: '#f59e0b' }}>Payments not connected.</strong> FarmLink does not have a live MoMo/bank payment provider connected yet, so this action cannot add real funds.
                             </p>
                         </div>
 
-                        <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, margin: '0 0 0.5rem' }}>Amount (GH₵)</p>
-                        <input
-                            type="number"
-                            min="1"
-                            step="0.01"
-                            placeholder="e.g. 5000"
-                            className="input-field"
-                            value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
-                            style={{ fontSize: '1.4rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}
-                            title="Amount to deposit"
-                        />
-
-                        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
-                            {[500, 1000, 5000, 10000].map((q) => (
-                                <button key={q} type="button" onClick={() => setAmount(String(q))} style={{ padding: '4px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', background: amount === String(q) ? 'rgba(16,185,129,0.1)' : 'rgba(255,255,255,0.03)', color: amount === String(q) ? '#10b981' : 'var(--text-muted)', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
-                                    GH₵{q.toLocaleString()}
-                                </button>
-                            ))}
-                        </div>
+                        <p style={{ fontSize: '0.84rem', lineHeight: 1.6, color: 'var(--text-muted)', margin: '0 0 1.25rem' }}>
+                            When a payment provider is connected, funded wallet top-ups will appear here with real transaction records.
+                        </p>
 
                         <div style={{ display: 'flex', gap: '0.75rem' }}>
-                            <button type="button" onClick={() => { setModal(null); setAmount(''); }} className="btn-outline" style={{ flex: 1, fontSize: '0.9rem' }}>Cancel</button>
-                            <button type="button" onClick={() => void handleDeposit()} disabled={isBusy || !amount || parseFloat(amount) <= 0} className="btn-primary" style={{ flex: 1, fontSize: '0.9rem', gap: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                {isBusy ? <RefreshCw size={16} className="animate-spin" /> : <CheckCircle size={16} />}
-                                {isBusy ? 'Processing…' : 'Add Demo Funds'}
-                            </button>
+                            <button type="button" onClick={() => { setModal(null); setAmount(''); }} className="btn-outline" style={{ flex: 1, fontSize: '0.9rem' }}>Close</button>
                         </div>
                     </div>
                 </div>

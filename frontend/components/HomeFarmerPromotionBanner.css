@@ -1,7 +1,7 @@
 ﻿.hfpb-section {
   padding: 0 clamp(1.25rem, 5vw, 8rem);
-  margin: 0 auto 1.25rem;
-  max-width: 1760px;
+  margin: 0 auto clamp(2rem, 4vw, 3.5rem);
+  max-width: 1600px;
 }
 
 .hfpb-banner {

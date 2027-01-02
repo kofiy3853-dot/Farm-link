@@ -114,7 +114,7 @@ Or add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` as env vars on Render tempor
 
 ## Important production notes
 
-- **DEMO_MODE=false** — wallet simulation (`/wallet/simulate`) is disabled. Real MoMo integration is needed for buyers to load funds.
+- **Wallet funding is not connected** — simulated top-ups were removed. Real MoMo/bank integration is needed for buyers to load funds.
 - **NEWS_FETCH_ENABLED=true** — news fetcher runs every 12 hours using NewsAPI.
 - **Free tier cold starts** — Render free services sleep after 15 minutes of inactivity. The first request after sleep takes ~30 seconds. Upgrade to a paid plan to eliminate this.
 - **Socket.io** works on Render free tier but does not scale across multiple instances. For high traffic, upgrade to a paid plan with a Redis adapter.

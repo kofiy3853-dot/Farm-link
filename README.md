@@ -104,20 +104,18 @@ CLOUDINARY_API_SECRET=
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free
 
-DEMO_MODE=true
 NEWS_FETCH_ENABLED=true
 LOG_LEVEL=info
 ```
 
 `config/env.ts` validates all of these at startup and refuses insecure JWT secrets. In production,
-`FRONTEND_URL` is mandatory, and `DEMO_MODE` / `NEWS_FETCH_ENABLED` default to `false`.
+`FRONTEND_URL` is mandatory, and `NEWS_FETCH_ENABLED` defaults to `false`.
 
 ### Seed scripts
 
 ```powershell
 cd backend
 npx tsx seedAdmin.ts   # admin account (requires SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD)
-npx tsx seedData.ts    # demo data — refuses to run when NODE_ENV=production
 ```
 
 ---

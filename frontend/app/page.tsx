@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import Link from 'next/link';
 import Image from 'next/image';
@@ -19,11 +19,11 @@ import {
   Newspaper,
   Zap,
   Layers,
-  Star,
   Leaf,
   BadgePercent,
   Timer,
   Heart,
+  Star,
 } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import api from '@/lib/api';
@@ -35,7 +35,6 @@ import { MARKETPLACE_CATEGORIES, formatCategory } from '@/lib/productCategories'
 import { CategoryIllustration } from '@/components/AgriIllustrations';
 import HomeDiscountBanner from '@/components/HomeDiscountBanner';
 import HomeLogisticsBanner from '@/components/HomeLogisticsBanner';
-import HomeFarmerPromotionBanner from '@/components/HomeFarmerPromotionBanner';
 import './home.css';
 
 interface MarketTrend {
@@ -94,10 +93,12 @@ const toNumber = (value: unknown, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
-// Show only the 9 most-used categories on the homepage; link to /marketplace for the full list
-const HOME_CATEGORIES = MARKETPLACE_CATEGORIES.filter((c) =>
-  ['ALL', 'VEGETABLES', 'FRUITS', 'GRAINS', 'TUBERS', 'LEGUMES', 'POULTRY', 'DAIRY', 'CASH_CROPS'].includes(c.id)
-);
+// Show the 8 highest-demand categories on the homepage in demand order.
+// 'ALL' is omitted — the "View All Listings" link already covers it.
+const HOME_CATEGORY_IDS = ['GRAINS', 'VEGETABLES', 'TUBERS', 'FRUITS', 'LEGUMES', 'CASH_CROPS', 'POULTRY', 'DAIRY'];
+const HOME_CATEGORIES = HOME_CATEGORY_IDS
+  .map((id) => MARKETPLACE_CATEGORIES.find((c) => c.id === id))
+  .filter((c): c is (typeof MARKETPLACE_CATEGORIES)[number] => c !== undefined);
 
 export default function Home() {
   const [stats, setStats] = useState<StatsState>(EMPTY_STATS);
@@ -231,7 +232,7 @@ export default function Home() {
                 letterSpacing: '0.05em',
               }}
             >
-              <Globe2 size={14} /> Ghana's agricultural marketplace
+              <Globe2 size={14} /> Ghana&apos;s agricultural marketplace
             </div>
 
             <h1
@@ -262,7 +263,7 @@ export default function Home() {
             </p>
 
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-              <Link href="/register" className="hm-cta-primary">
+              <Link href="/register?role=FARMER" className="hm-cta-primary">
                 <Tractor size={20} /> Start Selling
               </Link>
               <Link href="/marketplace" className="hm-cta-secondary">
@@ -270,15 +271,15 @@ export default function Home() {
               </Link>
             </div>
 
-            {/* Trust stats row */}
+            {/* Trust signals (no unverified totals) */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', marginTop: '2.5rem', paddingTop: '2rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
               {[
-                { value: '2,400+', label: 'Active farmers' },
-                { value: '16', label: 'Regions covered' },
-                { value: 'GHS 12M+', label: 'Traded on platform' },
+                { value: 'Direct', label: 'Farmer-to-buyer trade' },
+                { value: 'Secure', label: 'Escrow-protected checkout' },
+                { value: 'Transparent', label: 'Live listings and prices' },
               ].map((s) => (
                 <div key={s.label}>
-                  <p style={{ margin: 0, fontSize: 'clamp(1.25rem, 2vw, 1.6rem)', fontWeight: 800, color: 'var(--text-main)' }}>{s.value}</p>
+                  <p style={{ margin: 0, fontSize: 'clamp(1.05rem, 1.6vw, 1.25rem)', fontWeight: 800, color: 'var(--text-main)' }}>{s.value}</p>
                   <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500 }}>{s.label}</p>
                 </div>
               ))}
@@ -301,7 +302,7 @@ export default function Home() {
                 position: 'relative',
                 width: '100%',
                 maxWidth: '600px',
-                height: 'clamp(300px, 42vw, 540px)',
+                height: 'clamp(260px, 38vw, 460px)',
                 borderRadius: '30px',
                 overflow: 'hidden',
                 border: '1px solid rgba(255,255,255,0.1)',
@@ -371,148 +372,9 @@ export default function Home() {
         </div>
       </section>
 
-      <HomeDiscountBanner />
-
-      {/* 2. LIVE MARKET SNAPSHOT */}
-      <section className="hm-snapshot-section">
-          <div
-            className="glass-card"
-            style={{
-              padding: 'clamp(1.25rem, 3vw, 2rem)',
-              borderRadius: '24px',
-              backgroundColor: 'rgba(13, 17, 16, 0.75)',
-              backdropFilter: 'blur(20px)',
-              border: '1px solid rgba(255,255,255,0.06)',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
-            }}
-          >
-            {/* Ticker */}
-            <div
-              style={{
-                display: 'flex',
-                gap: '1.5rem',
-                overflowX: 'auto',
-                paddingBottom: '1.25rem',
-                borderBottom: '1px solid rgba(255,255,255,0.06)',
-                scrollbarWidth: 'none',
-                alignItems: 'center',
-              }}
-              className="hide-scrollbar"
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  color: 'var(--primary-color)',
-                  fontWeight: 600,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  whiteSpace: 'nowrap',
-                  paddingRight: '1.5rem',
-                  borderRight: '1px solid rgba(255,255,255,0.1)',
-                }}
-              >
-                <Activity size={18} /> Live Market
-              </div>
-              {!marketLoaded ? (
-                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <Activity size={14} className="animate-spin" /> Synchronizing market prices...
-                </div>
-              ) : marketError ? (
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                  Can't reach market prices right now.
-                  <button type="button" onClick={() => void loadAll()} className="hm-retry-btn">
-                    Retry
-                  </button>
-                </div>
-              ) : marketTrends.length > 0 ? (
-                marketTrends.map((item, i) => (
-                  <div
-                    key={`${item.crop}-${i}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.75rem',
-                      whiteSpace: 'nowrap',
-                      padding: '0 0.75rem',
-                      borderRight: i < marketTrends.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none',
-                    }}
-                  >
-                    <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{item.crop}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>
-                      GHS {toNumber(item.averagePrice).toLocaleString()}/MT
-                    </span>
-                    <span
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                        color:
-                          item.demandSignal === 'HIGH'
-                            ? '#f59e0b'
-                            : item.demandSignal === 'LOW'
-                              ? '#9ca3af'
-                              : 'var(--text-muted)',
-                        backgroundColor: item.demandSignal === 'HIGH' ? 'rgba(245,158,11,0.12)' : 'transparent',
-                        padding: '2px 8px',
-                        borderRadius: '12px',
-                      }}
-                    >
-                      {item.demandSignal === 'HIGH'
-                        ? 'High Demand'
-                        : item.demandSignal === 'LOW'
-                          ? 'Low Demand'
-                          : 'Steady Demand'}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div style={{ color: 'var(--text-muted)' }}>No live market data yet.</div>
-              )}
-            </div>
-
-            {/* Stats Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '1.5rem', paddingTop: '1.5rem' }}>
-              {[
-                { label: 'Active Listings', value: stats.totalListings, color: 'var(--primary-color)' },
-                { label: 'Active Farmers', value: stats.activeFarmers, color: 'var(--primary-color)' },
-                { label: 'Orders in Transit', value: stats.ordersInTransit, color: '#3b82f6' },
-                { label: 'Regions Covered', value: stats.regionsCovered, color: '#8b5cf6' },
-              ].map((stat) => (
-                <div key={stat.label} style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', alignItems: 'center', textAlign: 'center' }}>
-                  <span style={{ fontSize: 'clamp(1.9rem, 3vw, 2.5rem)', fontWeight: 800, color: stat.color, lineHeight: 1 }}>
-                    {!statsLoaded ? '...' : statsError ? '—' : stat.value.toLocaleString()}
-                  </span>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontWeight: 500 }}>
-                    {stat.label}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {statsError && statsLoaded && (
-              <p style={{ marginTop: '1rem', marginBottom: 0, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                Live stats unavailable.
-                <button type="button" onClick={() => void loadAll()} className="hm-retry-btn">
-                  Retry
-                </button>
-              </p>
-            )}
-            <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'flex-end' }}>
-              <Link
-                href="/market-prices"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: 'var(--primary-color)', fontSize: '0.88rem', fontWeight: 700, textDecoration: 'none' }}
-              >
-                Open Wholesale Price Board <ArrowRight size={15} />
-              </Link>
-            </div>
-          </div>
-      </section>
 
       {/* 3. SHOP BY CATEGORY */}
-      <section className="hm-section" style={{ paddingTop: 0 }}>
+      <section className="hm-section" style={{ paddingTop: 'clamp(1.5rem, 3vw, 2.5rem)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
             <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
@@ -529,7 +391,7 @@ export default function Home() {
           {HOME_CATEGORIES.map((cat) => (
               <Link
                 key={cat.id}
-                href={cat.id === 'ALL' ? '/marketplace' : `/marketplace?category=${cat.id}`}
+                href={`/marketplace?category=${cat.id}`}
                 className="hm-cat-card"
               >
                 <div className="hm-cat-media" aria-hidden="true">
@@ -542,9 +404,9 @@ export default function Home() {
       </section>
 
       {/* 5. FEATURED PRODUCE */}
-      <section style={{ padding: 'clamp(3rem, 5vw, 5rem) clamp(1.25rem, 5vw, 8rem)', position: 'relative' }}>
+      <section className="hm-section" style={{ position: 'relative' }}>
         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '1px', background: 'linear-gradient(to right, transparent, rgba(255,255,255,0.1), transparent)' }} />
-        <div style={{ maxWidth: '1600px', margin: '0 auto' }}>
+        <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '2rem', flexWrap: 'wrap', gap: '1.5rem' }}>
             <div>
               <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
@@ -661,7 +523,7 @@ export default function Home() {
                           gap: '4px',
                         }}
                       >
-                        ★ {toNumber(p.farmer?.rating, 0).toFixed(1)}
+                         <Star size={12} fill="#fbbf24" color="#fbbf24" /> {toNumber(p.farmer?.rating, 0).toFixed(1)}
                       </div>
                     )}
                   </Link>
@@ -723,7 +585,7 @@ export default function Home() {
                               <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>/MT</span>
                             </p>
                             <p style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', color: '#60a5fa', margin: 0 }}>
-                              <Layers size={11} /> Bulk ≥{p.bulkDiscountMinMT} MT: GHS {toNumber(p.bulkDiscountPrice).toLocaleString()}
+                              <Layers size={11} /> Bulk &ge;{p.bulkDiscountMinMT} MT: GHS {toNumber(p.bulkDiscountPrice).toLocaleString()}
                               <span style={{ fontWeight: 700, color: '#93c5fd' }}>(-{Math.round(((p.price - p.bulkDiscountPrice) / p.price) * 100)}%)</span>
                             </p>
                           </>
@@ -818,9 +680,9 @@ export default function Home() {
               ))
             ) : (
               <div className="glass-card" style={{ gridColumn: '1 / -1', padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                Nothing listed yet.{' '}
-                <Link href="/register" style={{ color: 'var(--primary-color)', textDecoration: 'underline' }}>
-                  Add the first listing
+                No listings available right now.{' '}
+                <Link href="/register?role=FARMER" style={{ color: 'var(--primary-color)', textDecoration: 'underline' }}>
+                  List your produce
                 </Link>
               </div>
             )}
@@ -846,6 +708,144 @@ export default function Home() {
         </div>
       </section>
 
+      {/* 2. LIVE MARKET SNAPSHOT */}
+      <section className="hm-snapshot-section">
+          <div
+            className="glass-card"
+            style={{
+              padding: 'clamp(1.25rem, 3vw, 2rem)',
+              borderRadius: '24px',
+              backgroundColor: 'rgba(13, 17, 16, 0.75)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255,255,255,0.06)',
+              boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
+            }}
+          >
+            {/* Ticker */}
+            <div
+              style={{
+                display: 'flex',
+                gap: '1.5rem',
+                overflowX: 'auto',
+                paddingBottom: '1.25rem',
+                borderBottom: '1px solid rgba(255,255,255,0.06)',
+                scrollbarWidth: 'none',
+                alignItems: 'center',
+              }}
+              className="hide-scrollbar"
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  color: 'var(--primary-color)',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  whiteSpace: 'nowrap',
+                  paddingRight: '1.5rem',
+                  borderRight: '1px solid rgba(255,255,255,0.1)',
+                }}
+              >
+                <Activity size={18} /> Live Market
+              </div>
+              {!marketLoaded ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Loading live market prices...</div>
+              ) : marketError ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                  Live market prices unavailable right now.
+                  <button type="button" onClick={() => void loadAll()} className="hm-retry-btn">
+                    Retry
+                  </button>
+                </div>
+              ) : marketTrends.length > 0 ? (
+                marketTrends.map((item, i) => (
+                  <div
+                    key={`${item.crop}-${i}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                      whiteSpace: 'nowrap',
+                      padding: '0 0.75rem',
+                      borderRight: i < marketTrends.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{item.crop}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      GHS {toNumber(item.averagePrice).toLocaleString()}/MT
+                    </span>
+                    <span
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        color:
+                          item.demandSignal === 'HIGH'
+                            ? '#f59e0b'
+                            : item.demandSignal === 'LOW'
+                              ? '#9ca3af'
+                              : 'var(--text-muted)',
+                        backgroundColor: item.demandSignal === 'HIGH' ? 'rgba(245,158,11,0.12)' : 'transparent',
+                        padding: '2px 8px',
+                        borderRadius: '12px',
+                      }}
+                    >
+                      {item.demandSignal === 'HIGH'
+                        ? 'High Demand'
+                        : item.demandSignal === 'LOW'
+                          ? 'Low Demand'
+                          : 'Steady Demand'}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>No live market price data available yet.</div>
+              )}
+            </div>
+
+            {/* Stats Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '1.5rem', paddingTop: '1.5rem' }}>
+              {[
+                { label: 'Active Listings', value: stats.totalListings, color: 'var(--primary-color)' },
+                { label: 'Active Farmers', value: stats.activeFarmers, color: 'var(--primary-color)' },
+                { label: 'Orders in Transit', value: stats.ordersInTransit, color: '#3b82f6' },
+                { label: 'Regions Covered', value: stats.regionsCovered, color: '#8b5cf6' },
+              ].map((stat) => (
+                <div key={stat.label} style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', alignItems: 'center', textAlign: 'center' }}>
+                  <span style={{ fontSize: 'clamp(1.9rem, 3vw, 2.5rem)', fontWeight: 800, color: stat.color, lineHeight: 1 }}>
+                    {!statsLoaded ? '...' : statsError ? '—' : stat.value.toLocaleString()}
+                  </span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontWeight: 500 }}>
+                    {stat.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {statsLoaded && (
+              <p style={{ marginTop: '1rem', marginBottom: 0, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                {statsError ? 'Live platform stats unavailable right now.' : 'Live platform activity (updates as listings and orders change).'}
+              </p>
+            )}
+            <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'flex-end' }}>
+              <Link
+                href="/market-prices"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: 'var(--primary-color)', fontSize: '0.88rem', fontWeight: 700, textDecoration: 'none' }}
+              >
+                Open Wholesale Price Board <ArrowRight size={15} />
+              </Link>
+            </div>
+          </div>
+      </section>
+
+      <HomeDiscountBanner />
+
+      <HomeLogisticsBanner />
+
+
       {/* 6. DEALS SPOTLIGHT */}
       <DealsSpotlight />
 
@@ -853,7 +853,7 @@ export default function Home() {
       <section className="hm-section">
         <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
           <h2 style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.85rem' }}>
-            Three steps, that's it
+            Three steps, that&apos;s it
           </h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem', maxWidth: '600px', margin: '0 auto' }}>
             Farmers list, buyers order, and carriers deliver.
@@ -954,10 +954,6 @@ export default function Home() {
         </div>
       </section>
 
-      <HomeFarmerPromotionBanner />
-
-      <HomeLogisticsBanner />
-
       {/* 10. AI ASSISTANCE */}
       <section
         style={{
@@ -979,7 +975,7 @@ export default function Home() {
               Ask anything about the marketplace.
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '1.12rem', marginBottom: '2.5rem', lineHeight: 1.6 }}>
-              Nana is FarmLink's chat assistant. She knows the live listings, prices and your orders — not just generic farming advice.
+              Nana is FarmLink&apos;s AI assistant. When enabled, she uses live listings and prices to answer questions about the marketplace — she does not have access to your orders.
             </p>
 
             <div className="hm-ai-features">
@@ -1093,75 +1089,38 @@ export default function Home() {
       </section>
 
       {/* 12. DOWNLOAD APP */}
-      <section className="hm-section" style={{ paddingTop: '1.5rem', paddingBottom: '3.5rem' }}>
-        <div className="hm-mobile-banner">
-          <div style={{ flex: '1 1 min(100%, 380px)' }}>
-            <h2 style={{ fontSize: 'clamp(1.85rem, 3.5vw, 3rem)', fontWeight: 800, color: 'white', marginBottom: '1.25rem', lineHeight: 1.1 }}>
-              FarmLink on your phone.
+      {/* 12. MOBILE APP (planned) */}
+      <section className="hm-section" style={{ paddingTop: '0.5rem', paddingBottom: '2.5rem' }}>
+        <div className="glass-card" style={{ padding: 'clamp(1.25rem, 3vw, 2rem)', borderRadius: '24px', backgroundColor: 'rgba(20, 25, 24, 0.45)', border: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap' }}>
+          <div style={{ maxWidth: '760px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0.75rem', borderRadius: '999px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.72)', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.9rem' }}>
+              <Smartphone size={14} /> Planned mobile app
+            </div>
+            <h2 style={{ fontSize: 'clamp(1.35rem, 2.5vw, 2rem)', fontWeight: 800, color: 'white', margin: '0 0 0.65rem', lineHeight: 1.2 }}>
+              FarmLink mobile app is in planning
             </h2>
-            <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 2rem 0', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-              <li style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
-                Planned for the mobile app — not released yet
-              </li>
-              {[
-                'Push notifications for new orders',
-                'Chat with buyers and sellers in real-time',
-                'Offline mode for remote farm access',
-              ].map((item) => (
-                <li key={item} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'rgba(255,255,255,0.85)', fontSize: '1.02rem' }}>
-                  <CheckCircle2 size={18} color="var(--primary-color)" /> {item}
-                </li>
-              ))}
-            </ul>
-
-            <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.85rem', padding: '0.85rem 1.5rem', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.2)', backdropFilter: 'blur(10px)' }}>
-                <Smartphone size={22} color="white" />
-                <div style={{ color: 'white', fontWeight: 600, fontSize: '0.95rem' }}>iOS Coming Soon</div>
-              </div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.85rem', padding: '0.85rem 1.5rem', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.2)', backdropFilter: 'blur(10px)' }}>
-                <SmartphoneNfc size={22} color="white" />
-                <div style={{ color: 'white', fontWeight: 600, fontSize: '0.95rem' }}>Android Coming Soon</div>
-              </div>
-            </div>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem', lineHeight: 1.7, margin: 0 }}>
+              The web app is the live experience today. Mobile app features like push notifications, chat, and offline access are planned but not released yet.
+            </p>
           </div>
-
-          <div style={{ flex: '1 1 min(100%, 280px)', display: 'flex', justifyContent: 'center' }}>
-            <div style={{ width: 'min(280px, 100%)', height: '520px', backgroundColor: 'var(--bg-color)', borderRadius: '38px', border: '10px solid #222', position: 'relative', overflow: 'hidden', boxShadow: '20px 20px 60px rgba(0,0,0,0.6)' }}>
-              <div style={{ position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)', width: '110px', height: '22px', backgroundColor: '#222', borderBottomLeftRadius: '14px', borderBottomRightRadius: '14px', zIndex: 10 }} />
-
-              <div style={{ padding: '2.75rem 1.25rem 1.25rem', height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <h4 style={{ color: 'white', fontWeight: 700, fontSize: '1.15rem', margin: 0 }}>FarmLink Mobile</h4>
-                <div style={{ width: '100%', height: '110px', background: 'linear-gradient(135deg, rgba(16,185,129,0.2), rgba(59,130,246,0.2))', borderRadius: '16px', border: '1px solid rgba(16,185,129,0.2)', padding: '1rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Marketplace activity</span>
-                  <span style={{ color: 'white', fontSize: '1.15rem', fontWeight: 800 }}>Track orders on the go</span>
-                </div>
-                <div style={{ color: 'white', fontWeight: 600, marginTop: '0.5rem' }}>Pending Orders</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} style={{ width: '100%', padding: '0.85rem', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                      <div style={{ width: '36px', height: '36px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.1)', flexShrink: 0 }} />
-                      <div style={{ flex: 1 }}>
-                        <div style={{ width: '65%', height: '11px', backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: '4px', marginBottom: '7px' }} />
-                        <div style={{ width: '42%', height: '9px', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: '4px' }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', padding: '0.75rem 1rem', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.82)', fontWeight: 600, fontSize: '0.9rem' }}>
+              <Smartphone size={18} /> iOS (planned)
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', padding: '0.75rem 1rem', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.82)', fontWeight: 600, fontSize: '0.9rem' }}>
+              <SmartphoneNfc size={18} /> Android (planned)
+            </span>
           </div>
         </div>
       </section>
-
     </div>
   );
 }
 
-/* ─────────────────────────────────────────────────────────────
+/* -------------------------------------------------------------
    DEALS SPOTLIGHT — fetches /products/deals and renders up to
    4 items from whichever bucket has the most to show.
-───────────────────────────────────────────────────────────── */
+------------------------------------------------------------- */
 
 interface DealProduct {
   id: string;
@@ -1232,32 +1191,31 @@ function DealsSpotlight() {
 
   if (loading || !deals) return null;
 
-  // Pick whichever bucket has items, in priority order; merge up to 8 unique products
+  // Show only real discounted listings (flash/bulk). Avoid presenting regular listings as "deals".
   const seen = new Set<string>();
-  const items: (DealProduct & { bucket: 'flash' | 'bulk' | 'promoted' | 'seasonal' })[] = [];
-  const push = (list: DealProduct[], bucket: 'flash' | 'bulk' | 'promoted' | 'seasonal') => {
+  const items: (DealProduct & { bucket: 'flash' | 'bulk' })[] = [];
+  const push = (list: DealProduct[], bucket: 'flash' | 'bulk') => {
     for (const p of list) {
+      const dealPrice = bucket === 'flash' ? p.flashSalePrice : p.bulkDiscountPrice;
+      const hasRealDiscount = typeof dealPrice === 'number' && dealPrice > 0 && dealPrice < p.price;
+      if (!hasRealDiscount) continue;
       if (!seen.has(p.id) && items.length < 8) { seen.add(p.id); items.push({ ...p, bucket }); }
     }
   };
   push(deals.flashSales, 'flash');
   push(deals.bulkDeals, 'bulk');
-  push(deals.promoted, 'promoted');
-  push(deals.seasonal, 'seasonal');
 
   if (items.length === 0) return null;
 
   const BUCKET_META = {
-    flash:    { label: 'Flash Sale', color: '#f87171', bg: 'rgba(239,68,68,0.15)',    icon: <Zap size={10} /> },
-    bulk:     { label: 'Bulk Deal',  color: '#60a5fa', bg: 'rgba(59,130,246,0.15)',   icon: <Layers size={10} /> },
-    promoted: { label: 'Featured',   color: '#c4b5fd', bg: 'rgba(139,92,246,0.15)',   icon: <Star size={10} /> },
-    seasonal: { label: 'Fresh',      color: '#34d399', bg: 'rgba(16,185,129,0.15)',   icon: <Leaf size={10} /> },
+    flash: { label: 'Flash Sale', color: '#f87171', bg: 'rgba(239,68,68,0.15)', icon: <Zap size={10} /> },
+    bulk:  { label: 'Bulk Deal',  color: '#60a5fa', bg: 'rgba(59,130,246,0.15)', icon: <Layers size={10} /> },
   };
 
   return (
-    <section style={{ padding: 'clamp(3rem,5vw,5rem) clamp(1.25rem,5vw,8rem)', position: 'relative' }}>
+    <section className="hm-section" style={{ position: 'relative' }}>
       <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1, background: 'linear-gradient(to right,transparent,rgba(255,255,255,0.08),transparent)' }} />
-      <div style={{ maxWidth: 1600, margin: '0 auto' }}>
+      <div>
 
         {/* heading */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
@@ -1266,10 +1224,10 @@ function DealsSpotlight() {
               <BadgePercent size={12} /> Today&apos;s Deals
             </div>
             <h2 style={{ fontSize: 'clamp(1.75rem,3vw,2.5rem)', fontWeight: 800, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
-              Best deals right now
+              Discounted listings
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem', margin: 0 }}>
-              Flash sales, bulk discounts, and freshly harvested produce.
+              Real price drops from farmers when available.
             </p>
           </div>
           <Link href="/deals" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-main)', borderBottom: '1px solid var(--text-muted)', paddingBottom: 4, fontWeight: 600, textDecoration: 'none' }}>

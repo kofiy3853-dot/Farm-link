@@ -15,12 +15,25 @@ export class VehicleController {
             insuranceExpiry?: Date;
         };
 
+        // Validate capacity — 0 MT means the truck can carry nothing, which is
+        // always a data-entry error. Cap at 1,000 MT to catch unit mistakes too.
+        const capacity = Number(capacityMT);
+        if (!Number.isFinite(capacity) || capacity <= 0) {
+            throw badRequest('Vehicle capacity must be greater than 0 MT.');
+        }
+        if (capacity > 1_000) {
+            throw badRequest(
+                `Capacity of ${capacity} MT seems too high. The maximum accepted value is 1,000 MT. ` +
+                `If this is correct contact support.`
+            );
+        }
+
         const vehicle = await prisma.vehicle.create({
             data: {
                 ownerId,
                 licensePlate: licensePlate.toUpperCase(),
                 vehicleType,
-                capacityMT,
+                capacityMT: capacity,
                 ...(isColdStorage !== undefined ? { isColdStorage } : {}),
                 ...(insuranceExpiry ? { insuranceExpiry } : {}),
             },
@@ -52,6 +65,16 @@ export class VehicleController {
         const existing = await prisma.vehicle.findUnique({ where: { id } });
         if (!existing) throw notFound('Vehicle not found');
         if (existing.ownerId !== ownerId) throw forbidden('You do not own this vehicle');
+
+        if (capacityMT !== undefined) {
+            const capacity = Number(capacityMT);
+            if (!Number.isFinite(capacity) || capacity <= 0) {
+                throw badRequest('Vehicle capacity must be greater than 0 MT.');
+            }
+            if (capacity > 1_000) {
+                throw badRequest(`Capacity of ${capacity} MT seems too high. Maximum accepted value is 1,000 MT.`);
+            }
+        }
 
         const vehicle = await prisma.vehicle.update({
             where: { id },

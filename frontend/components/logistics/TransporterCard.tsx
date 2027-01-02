@@ -86,25 +86,6 @@ export function TransporterCard({ transporter, onRequestQuote }: TransporterCard
         compact
       />
 
-      {transporter.isDemoData && (
-        <span
-          style={{
-            alignSelf: 'flex-start',
-            fontSize: '0.68rem',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.06em',
-            color: '#fbbf24',
-            background: 'rgba(245, 158, 11, 0.1)',
-            border: '1px solid rgba(245, 158, 11, 0.25)',
-            borderRadius: 6,
-            padding: '0.18rem 0.5rem',
-          }}
-        >
-          Demonstration Profile
-        </span>
-      )}
-
       <p style={{ color: 'var(--text-muted)', fontSize: '0.87rem', lineHeight: 1.55, margin: 0 }}>
         {transporter.tagline}
       </p>

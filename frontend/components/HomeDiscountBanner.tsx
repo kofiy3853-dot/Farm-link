@@ -22,20 +22,20 @@ export default function HomeDiscountBanner() {
           </h2>
 
           <p className="hdb-copy">
-            Enjoy exclusive discounts on selected farm inputs, fresh produce and
-            agricultural supplies. Get more value for every farming investment.
+            Find discounted farm inputs, fresh produce, and agricultural supplies
+            when sellers post real offers on FarmLink.
           </p>
 
           <div className="hdb-offer-row">
-            <div className="hdb-discount" aria-label="Up to 30 percent off">
+            <div className="hdb-discount" aria-label="Discounted products available">
               <span className="hdb-discount-top">
                 <Sparkles size={13} aria-hidden="true" />
-                Limited offer
+                Real seller offers
               </span>
               <span className="hdb-discount-value">
-                UP TO <strong>30%</strong> OFF
+                DEALS <strong>LIVE</strong>
               </span>
-              <span className="hdb-discount-sub">on selected products</span>
+              <span className="hdb-discount-sub">when available</span>
             </div>
 
             <div className="hdb-cta-group">
@@ -43,7 +43,7 @@ export default function HomeDiscountBanner() {
                 Explore Deals
                 <ArrowRight size={18} aria-hidden="true" />
               </Link>
-              <p className="hdb-note">Limited-time offers on selected products.</p>
+              <p className="hdb-note">Only real discounted listings are shown.</p>
             </div>
           </div>
         </div>

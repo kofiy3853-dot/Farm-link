@@ -1,7 +1,7 @@
 ﻿.hdb-section {
   padding: 0 clamp(1.25rem, 5vw, 8rem);
-  margin: 0 auto 1.25rem;
-  max-width: 1760px;
+  margin: 0 auto;
+  max-width: 1600px;
   position: relative;
   z-index: 15;
 }

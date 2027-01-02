@@ -7,7 +7,7 @@ router.get('/', AgricNewsController.getLatestNews);
 router.get('/latest', AgricNewsController.getLatestNews);
 router.get('/category/:category', AgricNewsController.getNewsByCategory);
 
-// Dev-only: wipe mock data and trigger a fresh fetch
+// Dev-only: trigger a fresh fetch from the configured news API
 router.post('/refresh', AgricNewsController.refreshNews);
 
 // Must be last — catches /:id

@@ -239,7 +239,7 @@ export default function BecomeTransporterPage() {
       )}
 
       {!isAuthenticated && (
-        <div className="fl-log-demo-banner">
+        <div className="fl-log-notice-banner">
           <Info size={18} color="#fbbf24" style={{ flexShrink: 0 }} />
           <span>
             Want a dedicated Logistics login as well?{' '}
@@ -253,7 +253,7 @@ export default function BecomeTransporterPage() {
       )}
 
       {appError && (
-        <div className="fl-log-demo-banner">
+        <div className="fl-log-notice-banner">
           <Info size={18} color="#f87171" style={{ flexShrink: 0 }} />
           <span>Could not load your saved application: {appError}</span>
         </div>

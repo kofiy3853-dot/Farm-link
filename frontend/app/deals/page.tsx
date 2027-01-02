@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
-  Search, Zap, Layers, Star, Leaf, Heart, ShieldCheck, MapPin,
+  Search, Zap, Layers, Leaf, Heart, ShieldCheck, MapPin,
   ShoppingCart, AlertCircle, RefreshCw, ArrowRight, Timer,
-  BadgePercent, X, Package, Tag, TrendingDown, Award, CheckCircle,
+  BadgePercent, X, Tag, TrendingDown, Award, CheckCircle,
   Sprout, FlaskConical, Tractor, Droplets, Wheat, Bird, DollarSign,
   ChevronRight,
 } from 'lucide-react';
@@ -423,11 +423,10 @@ function FeaturedCard({ product, deals, wishlist, onWishlist, onCart, onDetail }
 /* ─────────────────────────────────────────────
    REGULAR CARD
 ───────────────────────────────────────────── */
-function DealCard({ product, wishlist, onWishlist, onCart, onDetail }: {
+function DealCard({ product, wishlist, onWishlist, onDetail }: {
   product: DealProduct;
   wishlist: string[];
   onWishlist: (id: string) => void;
-  onCart: (p: DealProduct) => void;
   onDetail: (p: DealProduct) => void;
 }) {
   const ep = effectivePrice(product);
@@ -529,6 +528,7 @@ export default function DealsPage() {
   const [minDiscount, setMinDiscount] = useState<MinDiscountFilter>(0);
   const [heroSearch, setHeroSearch] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<DealProduct | null>(null);
+  const [bulkOnly, setBulkOnly] = useState(false);
 
   const fetchDeals = useCallback(async () => {
     setLoading(true);
@@ -556,12 +556,17 @@ export default function DealsPage() {
     return out;
   }, [deals]);
 
-  /* Featured = up to 6 from flash + bulk + promoted, prioritised */
+  /* Featured = up to 6 from flash + bulk + promoted, prioritised.
+     Falls back to seasonal when no genuine discounts exist. */
   const featuredProducts = useMemo(() => {
     if (!deals) return [];
     const seen = new Set<string>();
     const out: DealProduct[] = [];
-    for (const p of [...deals.flashSales, ...deals.bulkDeals, ...deals.promoted]) {
+    // Priority: flash → bulk → promoted → seasonal fallback
+    const sources = deals.flashSales.length + deals.bulkDeals.length + deals.promoted.length > 0
+      ? [...deals.flashSales, ...deals.bulkDeals, ...deals.promoted]
+      : deals.seasonal;
+    for (const p of sources) {
       if (!seen.has(p.id) && out.length < 6) { seen.add(p.id); out.push(p); }
     }
     return out;
@@ -570,6 +575,10 @@ export default function DealsPage() {
   /* Filtered + sorted products for the "all deals" grid */
   const filteredProducts = useMemo(() => {
     let list = allProducts;
+
+    if (bulkOnly) {
+      list = list.filter((p) => p.bulkDiscountPrice != null && p.bulkDiscountMinMT != null);
+    }
 
     if (activeCategory !== 'ALL') {
       list = list.filter((p) => catMatches(activeCategory, p.category));
@@ -606,9 +615,9 @@ export default function DealsPage() {
     });
 
     return list;
-  }, [allProducts, activeCategory, search, minPrice, maxPrice, minDiscount, sort]);
+  }, [allProducts, bulkOnly, activeCategory, search, minPrice, maxPrice, minDiscount, sort]);
 
-  const hasActiveFilters = activeCategory !== 'ALL' || search.trim() || minPrice || maxPrice || minDiscount > 0 || sort !== 'recommended';
+  const hasActiveFilters = activeCategory !== 'ALL' || search.trim() || minPrice || maxPrice || minDiscount > 0 || sort !== 'recommended' || bulkOnly;
 
   const clearFilters = () => {
     setActiveCategory('ALL');
@@ -617,6 +626,7 @@ export default function DealsPage() {
     setMaxPrice('');
     setMinDiscount(0);
     setSort('recommended');
+    setBulkOnly(false);
   };
 
   const handleWishlist = async (id: string) => {
@@ -696,12 +706,12 @@ export default function DealsPage() {
               <BadgePercent size={12} /> Agricultural Deals & Offers
             </div>
             <h1>
-              Discover Great Deals.<br />
-              <span>Grow More for Less.</span>
+              Current Deals &amp; Offers.<br />
+              <span>From Real Seller Listings.</span>
             </h1>
             <p className="dp-hero-sub">
-              Explore exclusive agricultural offers, affordable farm inputs, fresh produce deals and
-              special promotions from trusted sellers across FarmLink.
+              Browse seller-posted discounts, flash sales, bulk prices and featured listings on FarmLink.
+              Discount badges appear only when a seller has set a lower offer price.
             </p>
 
             <form className="dp-hero-search" onSubmit={handleHeroSearch}>
@@ -725,22 +735,29 @@ export default function DealsPage() {
               >
                 Explore Deals <ArrowRight size={15} />
               </button>
-              <button
-                type="button"
-                className="dp-btn-secondary"
-                onClick={() => document.getElementById('categories')?.scrollIntoView({ behavior: 'smooth' })}
-              >
-                Browse Categories
-              </button>
+              {(deals?.bulkDeals.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="dp-btn-secondary"
+                  onClick={() => {
+                    setBulkOnly(true);
+                    setSort('highest_discount');
+                    setMinDiscount(0);
+                    document.getElementById('all-deals')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                >
+                  Explore Bulk Deals
+                </button>
+              )}
             </div>
           </div>
 
           {/* Stats cluster */}
           <div className="dp-hero-badges">
             {[
-              { val: totalDeals, label: 'Active Deals', icon: <BadgePercent size={18} color="#10b981" /> },
-              { val: flashCount, label: 'Flash Sales', icon: <Zap size={18} color="#f87171" /> },
-              { val: `${deals?.bulkDeals.length ?? 0}`, label: 'Bulk Discounts', icon: <Layers size={18} color="#60a5fa" /> },
+              { val: totalDeals, label: 'Active Listings', icon: <BadgePercent size={18} color="#10b981" /> },
+              { val: flashCount, label: flashCount === 0 ? 'Flash Sales (none active)' : 'Flash Sales', icon: <Zap size={18} color="#f87171" /> },
+              { val: deals?.bulkDeals.length ?? 0, label: (deals?.bulkDeals.length ?? 0) === 0 ? 'Bulk Discounts (none active)' : 'Bulk Discounts', icon: <Layers size={18} color="#60a5fa" /> },
             ].map((b) => (
               <div key={b.label} className="dp-hero-badge">
                 <div className="dp-hero-badge-icon">{b.icon}</div>
@@ -779,8 +796,16 @@ export default function DealsPage() {
         <div className="dp-section">
           <div className="dp-section-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem' }}>
             <div>
-              <h2>Featured Deals</h2>
-              <p>Handpicked offers worth exploring.</p>
+              <h2>
+                {(deals!.flashSales.length + deals!.bulkDeals.length + deals!.promoted.length) > 0
+                  ? 'Featured Deals'
+                  : 'Fresh Listings'}
+              </h2>
+              <p>
+                {(deals!.flashSales.length + deals!.bulkDeals.length + deals!.promoted.length) > 0
+                  ? 'Discounted listings currently posted by sellers.'
+                  : 'No flash sales or bulk discounts are active right now. Showing the most recently harvested listings.'}
+              </p>
             </div>
             <Link href="/marketplace" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.85rem', fontWeight: 600, color: '#10b981', textDecoration: 'none' }}>
               All listings <ArrowRight size={14} />
@@ -802,35 +827,40 @@ export default function DealsPage() {
         </div>
       )}
 
-      {/* ── SECTION 4: BULK PROMO BANNER ── */}
-      <div className="dp-section" style={{ paddingTop: 0 }}>
-        <div className="dp-bulk-banner">
-          <div className="dp-bulk-banner-copy">
-            <h3>Buying in Bulk? Save More.</h3>
-            <p>
-              Discover special offers on bulk agricultural supplies and get more value
-              for your farming investment. Volume discounts available from verified sellers.
-            </p>
+      {/* ── SECTION 4: BULK PROMO BANNER — only when bulk offers exist ── */}
+      {(deals?.bulkDeals.length ?? 0) > 0 && (
+        <div className="dp-section" style={{ paddingTop: 0 }}>
+          <div className="dp-bulk-banner">
+            <div className="dp-bulk-banner-copy">
+              <h3>Buying in Bulk? Save More</h3>
+              <p>
+                {deals!.bulkDeals.length} listing{deals!.bulkDeals.length === 1 ? '' : 's'} with seller-set bulk discount prices.
+                Bulk prices apply only where the seller has set a minimum order quantity.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="dp-bulk-cta"
+              onClick={() => {
+                setActiveCategory('ALL');
+                setMinDiscount(0);
+                setSort('highest_discount');
+                setBulkOnly(true);
+                setSearch('');
+                document.getElementById('all-deals')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+            >
+              <Layers size={16} /> View {deals!.bulkDeals.length} Bulk Deal{deals!.bulkDeals.length === 1 ? '' : 's'}
+            </button>
           </div>
-          <button
-            type="button"
-            className="dp-bulk-cta"
-            onClick={() => {
-              setActiveCategory('ALL');
-              setSort('highest_discount');
-              document.getElementById('all-deals')?.scrollIntoView({ behavior: 'smooth' });
-            }}
-          >
-            <Layers size={16} /> Explore Bulk Deals
-          </button>
         </div>
-      </div>
+      )}
 
       {/* ── SECTION 5: ALL DEALS ── */}
       <div id="all-deals" className="dp-section" style={{ paddingTop: '1rem' }}>
         <div className="dp-section-head">
           <h2>Explore All Deals</h2>
-          <p>Find the right agricultural products at competitive prices.</p>
+          <p>Compare current seller-posted discounts and bulk prices.</p>
         </div>
 
         {/* Controls */}
@@ -869,6 +899,25 @@ export default function DealsPage() {
             <option value={40}>40% and Above</option>
           </select>
 
+          {(deals?.bulkDeals.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => setBulkOnly((v) => !v)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5,
+                padding: '7px 14px', borderRadius: 9, border: '1px solid',
+                borderColor: bulkOnly ? '#3b82f6' : '#d1d5db',
+                background: bulkOnly ? 'rgba(59,130,246,0.1)' : 'transparent',
+                color: bulkOnly ? '#3b82f6' : '#6b7280',
+                fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer', fontFamily: 'inherit',
+                whiteSpace: 'nowrap',
+              }}
+              aria-pressed={bulkOnly}
+            >
+              <Layers size={13} /> Bulk only {bulkOnly && <X size={11} />}
+            </button>
+          )}
+
           <input
             type="number"
             className="dp-search-input"
@@ -893,6 +942,7 @@ export default function DealsPage() {
         <div className="dp-results-bar">
           <span className="dp-results-count">
             <strong>{filteredProducts.length}</strong> {filteredProducts.length === 1 ? 'deal' : 'deals'} found
+            {bulkOnly && <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 5, background: 'rgba(59,130,246,0.1)', color: '#3b82f6', fontSize: '0.75rem', fontWeight: 700 }}>Bulk only</span>}
           </span>
           {hasActiveFilters && (
             <button type="button" className="dp-clear-btn" onClick={clearFilters}>
@@ -919,7 +969,6 @@ export default function DealsPage() {
                 product={p}
                 wishlist={wishlist}
                 onWishlist={handleWishlist}
-                onCart={handleCart}
                 onDetail={setSelectedProduct}
               />
             ))
@@ -931,15 +980,15 @@ export default function DealsPage() {
       <div style={{ background: '#f0fdf4', borderTop: '1px solid #d1fae5', borderBottom: '1px solid #d1fae5' }}>
         <div className="dp-section">
           <div className="dp-section-head" style={{ textAlign: 'center', maxWidth: 520, margin: '0 auto 2rem' }}>
-            <h2>Why shop deals on FarmLink?</h2>
-            <p>Every offer on FarmLink comes from real agricultural sellers serving Ghanaian farmers and buyers.</p>
+            <h2>How deals work on FarmLink</h2>
+            <p>Discounts are computed from seller-published prices and offer fields — no sample deals.</p>
           </div>
           <div className="dp-trust-grid">
             {[
-              { icon: <TrendingDown size={22} color="#10b981" />, title: 'Competitive Prices', desc: 'Find agricultural products at attractive prices negotiated directly with sellers.' },
-              { icon: <ShieldCheck size={22} color="#10b981" />, title: 'Trusted Sellers', desc: 'Discover offers from agricultural suppliers and verified sellers on the platform.' },
-              { icon: <Award size={22} color="#10b981" />, title: 'More Farming Value', desc: 'Make your farming budget go further with flash sales, bulk discounts and seasonal offers.' },
-              { icon: <CheckCircle size={22} color="#10b981" />, title: 'Convenient Discovery', desc: 'Explore agricultural offers from one central marketplace without searching across sites.' },
+              { icon: <TrendingDown size={22} color="#10b981" />, title: 'Seller-Set Prices', desc: 'Every price and discount comes from the seller’s live listing.' },
+              { icon: <ShieldCheck size={22} color="#10b981" />, title: 'Verified Purchase Badges', desc: 'Shown only where a buyer has a delivered or completed order for the listing.' },
+              { icon: <Award size={22} color="#10b981" />, title: 'Flash & Bulk Offers', desc: 'Flash sale and bulk prices appear only when a seller has configured them.' },
+              { icon: <CheckCircle size={22} color="#10b981" />, title: 'Honest Empty States', desc: 'When no seller has posted a discount, the deals page shows nothing fake.' },
             ].map((t) => (
               <div key={t.title} className="dp-trust-card">
                 <div className="dp-trust-icon">{t.icon}</div>

@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { X, Truck, CheckCircle2, Info, ArrowRight } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { X, Truck, Info, ArrowRight } from 'lucide-react';
 import { GHANA_REGIONS } from '@/lib/ghanaRegions';
 import type { TransporterProfile } from '@/lib/logistics/types';
 
@@ -46,6 +46,7 @@ export function RequestQuoteModal({
   initialCargo = '',
   onClose,
 }: RequestQuoteModalProps) {
+  const router = useRouter();
   const [form, setForm] = useState<QuoteFormState>(() => ({
     pickupLocation: initialPickup,
     destination: initialDestination,
@@ -55,7 +56,6 @@ export function RequestQuoteModal({
     instructions: '',
   }));
   const [errors, setErrors] = useState<Partial<Record<keyof QuoteFormState, string>>>({});
-  const [submittedPreview, setSubmittedPreview] = useState(false);
 
   useEffect(() => {
     if (!transporter) return;
@@ -77,6 +77,12 @@ export function RequestQuoteModal({
       return next;
     });
   };
+
+  const fullRequestHref = `/logistics/request?transporterId=${encodeURIComponent(transporter.id)}${
+    form.pickupLocation ? `&pickupRegion=${encodeURIComponent(form.pickupLocation)}` : ''
+  }${form.destination ? `&destinationRegion=${encodeURIComponent(form.destination)}` : ''}${
+    form.estimatedWeightTonnes ? `&qty=${encodeURIComponent(form.estimatedWeightTonnes)}` : ''
+  }`;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,14 +116,9 @@ export function RequestQuoteModal({
     }
 
     setErrors({});
-    setSubmittedPreview(true);
+    onClose();
+    router.push(fullRequestHref);
   };
-
-  const fullRequestHref = `/logistics/request?transporterId=${encodeURIComponent(transporter.id)}${
-    form.pickupLocation ? `&pickupRegion=${encodeURIComponent(form.pickupLocation)}` : ''
-  }${form.destination ? `&destinationRegion=${encodeURIComponent(form.destination)}` : ''}${
-    form.estimatedWeightTonnes ? `&qty=${encodeURIComponent(form.estimatedWeightTonnes)}` : ''
-  }`;
 
   return (
     <div
@@ -159,176 +160,135 @@ export function RequestQuoteModal({
           </button>
         </div>
 
-        {submittedPreview ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="fl-log-demo-banner" style={{ marginBottom: 0 }}>
-              <Info size={18} color="#fbbf24" style={{ flexShrink: 0 }} />
-              <span>
-                <strong>Frontend Demonstration Preview:</strong> No live quotation was sent to{' '}
-                <strong>{transporter.businessName}</strong> from this modal. Your details passed validation and are ready to submit through the full transport request flow.
-              </span>
-            </div>
-
-            <div className="fl-log-card" style={{ padding: '1rem', gap: '0.5rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#34d399', fontWeight: 700, fontSize: '0.9rem' }}>
-                <CheckCircle2 size={17} /> Validated Quotation Summary
-              </div>
-              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                <strong style={{ color: 'var(--text-main)' }}>Route:</strong> {form.pickupLocation} → {form.destination}
-              </p>
-              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                <strong style={{ color: 'var(--text-main)' }}>Cargo:</strong> {form.cargoCategory} ({form.estimatedWeightTonnes} tonnes)
-              </p>
-              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                <strong style={{ color: 'var(--text-main)' }}>Preferred Pickup:</strong> {form.preferredPickupDate}
-              </p>
-              {form.instructions.trim() && (
-                <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                  <strong style={{ color: 'var(--text-main)' }}>Instructions:</strong> {form.instructions.trim()}
-                </p>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-secondary" onClick={() => setSubmittedPreview(false)}>
-                Edit Details
-              </button>
-              <Link href={fullRequestHref} className="btn-primary" style={{ textDecoration: 'none', gap: '0.45rem' }} onClick={onClose}>
-                Continue to Full Request <ArrowRight size={15} />
-              </Link>
-            </div>
+        <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="fl-log-notice-banner" style={{ marginBottom: 0 }}>
+            <Info size={16} color="#fbbf24" style={{ flexShrink: 0 }} />
+            <span>
+              Continue to the full transport request form to save and send your request. Nothing is submitted from this window.
+            </span>
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="fl-log-demo-banner" style={{ marginBottom: 0 }}>
-              <Info size={16} color="#fbbf24" style={{ flexShrink: 0 }} />
-              <span>
-                Submitting here validates a quotation preview only. Use the full request form to persist a transport request to your FarmLink account.
-              </span>
-            </div>
 
-            <div className="fl-log-grid-2" style={{ gap: '0.85rem' }}>
-              <div>
-                <label htmlFor="rq-pickup" className="fl-log-field-label">Pickup Location *</label>
-                <input
-                  id="rq-pickup"
-                  list="ghana-location-suggestions"
-                  className="input-field"
-                  style={{ padding: '10px 12px', fontSize: '0.9rem' }}
-                  placeholder="e.g. Kumasi, Techiman, Tamale"
-                  value={form.pickupLocation}
-                  onChange={(e) => setField('pickupLocation', e.target.value)}
-                />
-                {errors.pickupLocation && (
-                  <p className="fl-log-error-text">{errors.pickupLocation}</p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="rq-destination" className="fl-log-field-label">Destination *</label>
-                <input
-                  id="rq-destination"
-                  list="ghana-location-suggestions"
-                  className="input-field"
-                  style={{ padding: '10px 12px', fontSize: '0.9rem' }}
-                  placeholder="e.g. Accra, Tema, Takoradi"
-                  value={form.destination}
-                  onChange={(e) => setField('destination', e.target.value)}
-                />
-                {errors.destination && (
-                  <p className="fl-log-error-text">{errors.destination}</p>
-                )}
-              </div>
-            </div>
-
-            <datalist id="ghana-location-suggestions">
-              <option value="Accra" />
-              <option value="Kumasi" />
-              <option value="Koforidua" />
-              <option value="Tema" />
-              <option value="Tamale" />
-              <option value="Takoradi" />
-              {GHANA_REGIONS.map((region) => (
-                <option key={region} value={region} />
-              ))}
-            </datalist>
-
-            <div className="fl-log-grid-2" style={{ gap: '0.85rem' }}>
-              <div>
-                <label htmlFor="rq-cargo" className="fl-log-field-label">Cargo Category *</label>
-                <select
-                  id="rq-cargo"
-                  className="input-field"
-                  style={{ padding: '10px 12px', fontSize: '0.9rem' }}
-                  value={form.cargoCategory}
-                  onChange={(e) => setField('cargoCategory', e.target.value)}
-                >
-                  {QUOTE_CARGO_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-                {errors.cargoCategory && (
-                  <p className="fl-log-error-text">{errors.cargoCategory}</p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="rq-weight" className="fl-log-field-label">Estimated Cargo Weight (tonnes) *</label>
-                <input
-                  id="rq-weight"
-                  type="number"
-                  min="0.1"
-                  step="0.1"
-                  className="input-field"
-                  style={{ padding: '10px 12px', fontSize: '0.9rem' }}
-                  placeholder="e.g. 4.5"
-                  value={form.estimatedWeightTonnes}
-                  onChange={(e) => setField('estimatedWeightTonnes', e.target.value)}
-                />
-                {errors.estimatedWeightTonnes && (
-                  <p className="fl-log-error-text">{errors.estimatedWeightTonnes}</p>
-                )}
-              </div>
-            </div>
-
+          <div className="fl-log-grid-2" style={{ gap: '0.85rem' }}>
             <div>
-              <label htmlFor="rq-date" className="fl-log-field-label">Preferred Pickup Date *</label>
+              <label htmlFor="rq-pickup" className="fl-log-field-label">Pickup Location *</label>
               <input
-                id="rq-date"
-                type="date"
+                id="rq-pickup"
+                list="ghana-location-suggestions"
                 className="input-field"
                 style={{ padding: '10px 12px', fontSize: '0.9rem' }}
-                value={form.preferredPickupDate}
-                onChange={(e) => setField('preferredPickupDate', e.target.value)}
+                placeholder="e.g. Kumasi, Techiman, Tamale"
+                value={form.pickupLocation}
+                onChange={(e) => setField('pickupLocation', e.target.value)}
               />
-              {errors.preferredPickupDate && (
-                <p className="fl-log-error-text">{errors.preferredPickupDate}</p>
+              {errors.pickupLocation && (
+                <p className="fl-log-error-text">{errors.pickupLocation}</p>
               )}
             </div>
 
             <div>
-              <label htmlFor="rq-instructions" className="fl-log-field-label">Additional Delivery Instructions</label>
-              <textarea
-                id="rq-instructions"
-                rows={3}
+              <label htmlFor="rq-destination" className="fl-log-field-label">Destination *</label>
+              <input
+                id="rq-destination"
+                list="ghana-location-suggestions"
                 className="input-field"
-                style={{ padding: '10px 12px', fontSize: '0.9rem', resize: 'vertical' }}
-                placeholder="Packaging notes, loading access, tarpaulin or cooling needs..."
-                value={form.instructions}
-                onChange={(e) => setField('instructions', e.target.value)}
+                style={{ padding: '10px 12px', fontSize: '0.9rem' }}
+                placeholder="e.g. Accra, Tema, Takoradi"
+                value={form.destination}
+                onChange={(e) => setField('destination', e.target.value)}
               />
+              {errors.destination && (
+                <p className="fl-log-error-text">{errors.destination}</p>
+              )}
+            </div>
+          </div>
+
+          <datalist id="ghana-location-suggestions">
+            <option value="Accra" />
+            <option value="Kumasi" />
+            <option value="Koforidua" />
+            <option value="Tema" />
+            <option value="Tamale" />
+            <option value="Takoradi" />
+            {GHANA_REGIONS.map((region) => (
+              <option key={region} value={region} />
+            ))}
+          </datalist>
+
+          <div className="fl-log-grid-2" style={{ gap: '0.85rem' }}>
+            <div>
+              <label htmlFor="rq-cargo" className="fl-log-field-label">Cargo Category *</label>
+              <select
+                id="rq-cargo"
+                className="input-field"
+                style={{ padding: '10px 12px', fontSize: '0.9rem' }}
+                value={form.cargoCategory}
+                onChange={(e) => setField('cargoCategory', e.target.value)}
+              >
+                {QUOTE_CARGO_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+              {errors.cargoCategory && (
+                <p className="fl-log-error-text">{errors.cargoCategory}</p>
+              )}
             </div>
 
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
-              <button type="button" onClick={onClose} className="btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" className="btn-primary" style={{ gap: '0.45rem' }}>
-                Preview Quotation Request <ArrowRight size={15} />
-              </button>
+            <div>
+              <label htmlFor="rq-weight" className="fl-log-field-label">Estimated Cargo Weight (tonnes) *</label>
+              <input
+                id="rq-weight"
+                type="number"
+                min="0.1"
+                step="0.1"
+                className="input-field"
+                style={{ padding: '10px 12px', fontSize: '0.9rem' }}
+                placeholder="e.g. 4.5"
+                value={form.estimatedWeightTonnes}
+                onChange={(e) => setField('estimatedWeightTonnes', e.target.value)}
+              />
+              {errors.estimatedWeightTonnes && (
+                <p className="fl-log-error-text">{errors.estimatedWeightTonnes}</p>
+              )}
             </div>
-          </form>
-        )}
+          </div>
+
+          <div>
+            <label htmlFor="rq-date" className="fl-log-field-label">Preferred Pickup Date *</label>
+            <input
+              id="rq-date"
+              type="date"
+              className="input-field"
+              style={{ padding: '10px 12px', fontSize: '0.9rem' }}
+              value={form.preferredPickupDate}
+              onChange={(e) => setField('preferredPickupDate', e.target.value)}
+            />
+            {errors.preferredPickupDate && (
+              <p className="fl-log-error-text">{errors.preferredPickupDate}</p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="rq-instructions" className="fl-log-field-label">Additional Delivery Instructions</label>
+            <textarea
+              id="rq-instructions"
+              rows={3}
+              className="input-field"
+              style={{ padding: '10px 12px', fontSize: '0.9rem', resize: 'vertical' }}
+              placeholder="Packaging notes, loading access, tarpaulin or cooling needs..."
+              value={form.instructions}
+              onChange={(e) => setField('instructions', e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+            <button type="button" onClick={onClose} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" style={{ gap: '0.45rem' }}>
+              Continue to Full Request <ArrowRight size={15} />
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

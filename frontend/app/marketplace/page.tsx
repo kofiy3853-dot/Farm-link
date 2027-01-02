@@ -367,7 +367,7 @@ function MarketplaceContent() {
         <main className="mp-main">
           <div className="mp-results-meta">
             <span className="mp-results-count">
-              {isLoading ? 'Loading...' : `${products.length} ${products.length === 1 ? 'commodity' : 'commodities'} found`}
+              {isLoading ? 'Fetching listings…' : loadError ? 'Could not load listings' : `${products.length} ${products.length === 1 ? 'listing' : 'listings'} found`}
             </span>
             {activeFilterCount > 0 && (
               <button className="mp-clear-link" onClick={resetFilters}><X size={12} /> Clear filters</button>
@@ -443,8 +443,8 @@ function MarketplaceContent() {
                       <div>
                         <div className="mp-price-label">Wholesale Price</div>
                         <div className="mp-price-val">
-                          {product.price.toLocaleString()}
-                          <span className="mp-price-unit"> GHS</span>
+                          GHS {product.price.toLocaleString()}
+                          <span className="mp-price-unit">/MT</span>
                         </div>
                       </div>
                       <div className="mp-qty-block">
@@ -456,7 +456,7 @@ function MarketplaceContent() {
                     <div className="mp-meta-row">
                       <span>Min: <strong>{product.minOrderQuantity} MT</strong></span>
                       <span suppressHydrationWarning>
-                        {new Date(product.harvestDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                        {new Date(product.harvestDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                       </span>
                     </div>
 

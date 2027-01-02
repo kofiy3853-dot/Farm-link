@@ -88,7 +88,6 @@ export interface TransporterProfile {
   vehicles: TransporterVehicleSpec[];
   reviews: TransporterReview[];
   recentDeliveries: TransporterDeliveryRecord[];
-  isDemoData: boolean;
 }
 
 export interface DeliveryTimelineEvent {
@@ -147,7 +146,6 @@ export interface DeliveryRequest {
   timeline: DeliveryTimelineEvent[];
   createdAt: string;
   updatedAt: string;
-  isDemoData: boolean;
 }
 
 export interface DeliveryQuotation {
@@ -167,7 +165,6 @@ export interface DeliveryQuotation {
   validUntil: string;
   status: QuotationStatus;
   createdAt: string;
-  isDemoData: boolean;
 }
 
 export interface TransporterApplication {

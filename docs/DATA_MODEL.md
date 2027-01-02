@@ -122,7 +122,6 @@ deliberate simplicity choice for a single-user-table auth model.
 | Cannot oversell a product | Transaction with `availableQuantity >= quantity` guard |
 | Only participants can access a chat/order | Ownership checks in `socket/index.ts` and services |
 | ADMIN cannot self-register | `SELF_REGISTER_ROLES` allow-list in `authService.ts` |
-| Demo data never seeded in production | `seedData.ts` throws when `NODE_ENV=production` |
 
 ---
 
@@ -154,5 +153,3 @@ V5  Logistics expansion        Vehicle, DeliveryRoute, Warehouse, WarehouseInven
 New features have generally been added as fields on `User` plus new collections, keeping the core
 `Product`/`Order` flow stable.
 
-> ⚠ `seedData.ts` still writes a `imageUrl` field to `Product`; the current schema uses `imageUrls[]`.
-> The seed script needs updating before it is used again.

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+﻿/* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @next/next/no-img-element */
 /* eslint-disable react/no-unescaped-entities */
 'use client';
@@ -27,16 +27,16 @@ import FarmerCustomers from '@/components/FarmerCustomers';
 const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b'];
 
 const NAV_TABS = [
-    { id: 'OVERVIEW',   label: 'Overview',    icon: Home },
-    { id: 'INVENTORY',  label: 'Inventory',   icon: Boxes },
-    { id: 'DEALS',      label: 'Deals',       icon: BadgePercent },
-    { id: 'ANALYTICS',  label: 'Analytics',   icon: BarChart2 },
-    { id: 'FINANCE',    label: 'Finance',     icon: Wallet },
-    { id: 'ADVISORY',   label: 'AI Advisory', icon: Bot },
-    { id: 'INSIGHTS',   label: 'Insights',    icon: TrendingUp },
-    { id: 'COMMUNITY',  label: 'Community',   icon: Users },
-    { id: 'CUSTOMERS',  label: 'Customers',   icon: Users },
-    { id: 'PROFILE',    label: 'Profile',     icon: Settings },
+    { id: 'OVERVIEW',   label: 'Overview',    icon: Home,         planned: false },
+    { id: 'INVENTORY',  label: 'Inventory',   icon: Boxes,        planned: false },
+    { id: 'DEALS',      label: 'Deals',       icon: BadgePercent, planned: false },
+    { id: 'ANALYTICS',  label: 'Analytics',   icon: BarChart2,    planned: false },
+    { id: 'FINANCE',    label: 'Finance',     icon: Wallet,       planned: false },
+    { id: 'ADVISORY',   label: 'AI Advisory', icon: Bot,          planned: false },
+    { id: 'INSIGHTS',   label: 'Insights',    icon: TrendingUp,   planned: false },
+    { id: 'COMMUNITY',  label: 'Community',   icon: Users,        planned: true  },
+    { id: 'CUSTOMERS',  label: 'Customers',   icon: Users,        planned: false },
+    { id: 'PROFILE',    label: 'Profile',     icon: Settings,     planned: false },
 ];
 
 /* ─── tiny reusable stat card ─────────────────────────────────────────── */
@@ -165,7 +165,7 @@ export default function DashboardPage() {
                 primaryProducts: Array.isArray((user as any).primaryProducts)
                     ? (user as any).primaryProducts.join(', ')
                     : ((user as any).primaryProducts || ''),
-                region: (user as any).region || '',
+                region: (user as any).region || (user as any).district || '',
                 district: user.district || '',
                 community: (user as any).community || '',
                 pickupLocation: (user as any).pickupLocation || '',
@@ -411,7 +411,9 @@ export default function DashboardPage() {
         e.preventDefault();
         if (imageItems.length === 0) { toast.error('At least one image is required'); return; }
         if (formData.minOrderQuantity > formData.availableQuantity) { toast.error('Minimum order cannot exceed available quantity'); return; }
-        if (!formData.price || parseFloat(formData.price) <= 0) { toast.error('Price must be greater than 0'); return; }
+        const parsedPrice = parseFloat(formData.price);
+        if (!formData.price || parsedPrice <= 0) { toast.error('Price must be greater than 0'); return; }
+        if (parsedPrice < 10) { toast.error('Price looks too low. Prices must be per metric tonne (MT). If your price is per kg, multiply by 1,000.'); return; }
         setIsSubmitting(true);
         try {
             const fd = new FormData();
@@ -429,7 +431,9 @@ export default function DashboardPage() {
         e.preventDefault();
         if (imageItems.length === 0) { toast.error('Product must have at least one image'); return; }
         if (formData.minOrderQuantity > formData.availableQuantity) { toast.error('Minimum order cannot exceed available quantity'); return; }
-        if (!formData.price || parseFloat(formData.price) <= 0) { toast.error('Price must be greater than 0'); return; }
+        const parsedPrice = parseFloat(formData.price);
+        if (!formData.price || parsedPrice <= 0) { toast.error('Price must be greater than 0'); return; }
+        if (parsedPrice < 10) { toast.error('Price looks too low. Prices must be per metric tonne (MT). If your price is per kg, multiply by 1,000.'); return; }
         setIsSubmitting(true);
         try {
             const fd = new FormData();
@@ -523,7 +527,17 @@ export default function DashboardPage() {
                                 >
                                     <Icon size={16} />
                                     {tab.label}
-                                    {active && <ChevronRight size={12} style={{ marginLeft: 'auto' }} />}
+                                    {tab.planned && (
+                                        <span style={{
+                                            marginLeft: 'auto', fontSize: '0.55rem', fontWeight: 700,
+                                            padding: '1px 5px', borderRadius: '4px',
+                                            background: 'rgba(59,130,246,0.15)', color: '#60a5fa',
+                                            textTransform: 'uppercase', letterSpacing: '0.05em',
+                                        }}>
+                                            Soon
+                                        </span>
+                                    )}
+                                    {!tab.planned && active && <ChevronRight size={12} style={{ marginLeft: 'auto' }} />}
                                 </button>
                             );
                         })}
@@ -575,8 +589,41 @@ export default function DashboardPage() {
                             </p>
                         </div>
 
+                        {/* KYC action banner — only shown when not yet verified */}
+                        {!user?.isVerified && (
+                            <div style={{
+                                display: 'flex', alignItems: 'flex-start', gap: '1rem',
+                                padding: '1rem 1.25rem', borderRadius: '14px',
+                                background: 'rgba(245,158,11,0.08)',
+                                border: '1px solid rgba(245,158,11,0.3)',
+                            }}>
+                                <AlertTriangle size={20} color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />
+                                <div style={{ flex: 1 }}>
+                                    <p style={{ fontWeight: 700, fontSize: '0.9rem', color: '#fcd34d', margin: '0 0 0.3rem' }}>
+                                        Identity verification pending
+                                    </p>
+                                    <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0 0 0.75rem', lineHeight: 1.5 }}>
+                                        Verified accounts appear higher in search results and can accept larger orders.
+                                        Complete your profile and upload your ID to start the review.
+                                    </p>
+                                    <button
+                                        onClick={() => setActiveTab('PROFILE')}
+                                        style={{
+                                            display: 'inline-flex', alignItems: 'center', gap: '6px',
+                                            padding: '7px 14px', borderRadius: '9px', border: 'none',
+                                            background: 'rgba(245,158,11,0.18)', color: '#fcd34d',
+                                            fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                                            fontFamily: 'inherit',
+                                        }}
+                                    >
+                                        <ShieldCheck size={14} /> Complete Verification →
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Stat row */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: '1rem' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(170px,100%),1fr))', gap: '1rem' }}>
                             <StatCard label="Total Revenue" value={analytics?.totalRevenue ? `GH₵ ${analytics.totalRevenue.toLocaleString()}` : 'GH₵ 0'} sub="Last 30 days" icon={TrendingUp} />
                             <StatCard label="Completed Orders" value={analytics?.completedOrders ?? 0} sub="Fulfilled" icon={CheckCircle} accent="#10b981" />
                             <StatCard label="Active Orders" value={analytics?.activeOrders ?? 0} sub="In progress" icon={Clock} accent="#3b82f6" />
@@ -586,9 +633,16 @@ export default function DashboardPage() {
                         </div>
 
                         {/* Revenue chart */}
-                        {analytics?.revenueTrend?.length > 0 && (
+                        {analytics && (
                             <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', padding: '1.5rem' }}>
                                 <SectionHead title="30-Day Revenue Trend" />
+                                {(!analytics.revenueTrend || analytics.revenueTrend.length === 0) ? (
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 220, gap: '0.75rem', color: 'var(--text-muted)' }}>
+                                        <TrendingUp size={36} style={{ opacity: 0.2 }} />
+                                        <p style={{ margin: 0, fontSize: '0.88rem' }}>No revenue yet in the last 30 days.</p>
+                                        <p style={{ margin: 0, fontSize: '0.78rem', opacity: 0.6 }}>Complete your first order and this chart will update automatically.</p>
+                                    </div>
+                                ) : (
                                 <div style={{ height: 220 }}>
                                     <ResponsiveContainer width="100%" height="100%">
                                         <AreaChart data={analytics.revenueTrend} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
@@ -606,6 +660,7 @@ export default function DashboardPage() {
                                         </AreaChart>
                                     </ResponsiveContainer>
                                 </div>
+                                )}
                             </div>
                         )}
 

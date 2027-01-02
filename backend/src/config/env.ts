@@ -64,13 +64,10 @@ export const env = {
     jwtAudience: readString('JWT_AUDIENCE') ?? 'farmlink-app',
     databaseUrl: DATABASE_URL,
     allowedOrigins,
-    // Wallet top-ups and demo-only data must never be enabled in production.
-    demoMode: (readString('DEMO_MODE') ?? (isProduction ? 'false' : 'true')) === 'true',
     logLevel: readString('LOG_LEVEL') ?? 'info',
     openrouterApiKey: readString('OPENROUTER_API_KEY'),
     openrouterModel: readString('OPENROUTER_MODEL') ?? 'nvidia/nemotron-3.5-lightning:free',
-    // The agric-news fetcher currently uses mock articles; do not seed fake news
-    // in production unless explicitly enabled.
+    // Enables scheduled fetches of real articles from the configured news API.
     newsFetchEnabled: (readString('NEWS_FETCH_ENABLED') ?? (isProduction ? 'false' : 'true')) === 'true',
     // Optional external wholesale market data feed (e.g., Esoko, MoFA, or regional exchange JSON API).
     wholesaleFeedUrl: readString('WHOLESALE_MARKET_FEED_URL'),

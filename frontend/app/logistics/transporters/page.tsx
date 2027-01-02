@@ -349,7 +349,11 @@ function FindTransporterContent() {
               className="input-field"
               style={{ padding: '10px 12px', fontSize: '0.9rem' }}
               value={cargoInput}
-              onChange={(e) => setCargoInput(e.target.value)}
+              onChange={(e) => {
+                setCargoInput(e.target.value);
+                // Keep sidebar in sync — clear any cargo sidebar filter that would conflict
+                setFilters((prev) => ({ ...prev, cargoCategories: [] }));
+              }}
             >
               <option value="">All cargo categories</option>
               {CARGO_CATEGORIES.map((c) => (
@@ -365,7 +369,11 @@ function FindTransporterContent() {
               className="input-field"
               style={{ padding: '10px 12px', fontSize: '0.9rem' }}
               value={vehicleInput}
-              onChange={(e) => setVehicleInput(e.target.value)}
+              onChange={(e) => {
+                setVehicleInput(e.target.value);
+                // Keep sidebar in sync
+                setFilters((prev) => ({ ...prev, vehicleTypes: [] }));
+              }}
             >
               <option value="">All vehicle types</option>
               {DISCOVERY_VEHICLE_TYPES.map((vt) => (
@@ -536,18 +544,26 @@ function FindTransporterContent() {
             <div className="fl-log-card" style={{ alignItems: 'center', textAlign: 'center', padding: '3rem 1.5rem' }}>
               <Truck size={38} color="var(--text-muted)" style={{ opacity: 0.45 }} />
               <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-main)' }}>
-                No results matching selected filters
+                No transporters match this corridor yet
               </h2>
-              <p style={{ margin: 0, color: 'var(--text-muted)', maxWidth: 460 }}>
-                Try adjusting your pickup/destination locations, widening capacity requirements, or clearing filters to browse all transporters.
+              <p style={{ margin: 0, color: 'var(--text-muted)', maxWidth: 480 }}>
+                {(appliedPickup || appliedDestination) ? (
+                  <>No registered carrier currently covers <strong>{appliedPickup || '—'}</strong> → <strong>{appliedDestination || '—'}</strong>. Post an open request and operators across Ghana can still quote you directly.</>
+                ) : (
+                  'Try adjusting your pickup/destination locations, widening capacity requirements, or clearing filters to browse all transporters.'
+                )}
               </p>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.4rem' }}>
-                <button type="button" onClick={clearAllFilters} className="btn-primary">
-                  Clear All Filters
-                </button>
-                <Link href="/logistics/request" className="btn-secondary" style={{ textDecoration: 'none' }}>
+                <Link
+                  href={`/logistics/request?pickupRegion=${encodeURIComponent(appliedPickup)}&destinationRegion=${encodeURIComponent(appliedDestination)}`}
+                  className="btn-primary"
+                  style={{ textDecoration: 'none' }}
+                >
                   Post Open Transport Request
                 </Link>
+                <button type="button" onClick={clearAllFilters} className="btn-secondary">
+                  Clear All Filters
+                </button>
               </div>
             </div>
           ) : (

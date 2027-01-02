@@ -91,6 +91,17 @@ export class ProductService {
             cleanupFiles([...(media.imagePaths ?? []), media.videoPath]);
         }
 
+        // Reject implausibly low prices. Wholesale commodities in Ghana are priced
+        // per metric tonne — anything under GHS 10/MT is almost certainly a data
+        // entry error (e.g. price entered per kg instead of per MT).
+        const submittedPrice = input.price ?? 0;
+        if (submittedPrice > 0 && submittedPrice < 10) {
+            throw badRequest(
+                `Price of GHS ${submittedPrice}/MT is too low. Prices must be per metric tonne (MT). ` +
+                `If your price is per kg, multiply by 1,000 before submitting.`
+            );
+        }
+
         const product = await prisma.product.create({
             data: {
                 farmerId,
@@ -180,11 +191,38 @@ export class ProductService {
             ? Math.min(Math.floor(requestedLimit), 200)
             : 200;
 
-        return prisma.product.findMany({
+        const rows = await prisma.product.findMany({
             where,
             orderBy,
             take,
             include: { farmer: { select: FARMER_PUBLIC_SELECT } },
+        });
+
+        // Silently correct products that ended up in OTHER when their name
+        // clearly maps to a known category. This is a read-time fix so buyers
+        // see the right category immediately; farmers should update their listing.
+        const NAME_TO_CATEGORY: Record<string, string> = {
+            cocoa: 'CASH_CROPS', coffee: 'CASH_CROPS', cotton: 'CASH_CROPS', shea: 'CASH_CROPS',
+            fish: 'SEAFOOD', tilapia: 'SEAFOOD', tuna: 'SEAFOOD', catfish: 'SEAFOOD', salmon: 'SEAFOOD',
+            yam: 'TUBERS', cassava: 'TUBERS', cocoyam: 'TUBERS', potato: 'TUBERS',
+            milk: 'DAIRY', cheese: 'DAIRY', yogurt: 'DAIRY',
+            chicken: 'POULTRY', turkey: 'POULTRY', egg: 'POULTRY', duck: 'POULTRY',
+            beef: 'MEAT', pork: 'MEAT', goat: 'MEAT', lamb: 'MEAT',
+            maize: 'GRAINS', rice: 'GRAINS', wheat: 'GRAINS', sorghum: 'GRAINS', millet: 'GRAINS',
+            tomato: 'VEGETABLES', pepper: 'VEGETABLES', onion: 'VEGETABLES', cabbage: 'VEGETABLES',
+            mango: 'FRUITS', banana: 'FRUITS', plantain: 'FRUITS', pineapple: 'FRUITS', orange: 'FRUITS',
+            groundnut: 'LEGUMES', soybean: 'LEGUMES', cowpea: 'LEGUMES',
+        };
+
+        return rows.map((p) => {
+            if (p.category !== 'OTHER') return p;
+            const nameLower = p.name.toLowerCase();
+            for (const [keyword, correctedCategory] of Object.entries(NAME_TO_CATEGORY)) {
+                if (nameLower.includes(keyword)) {
+                    return { ...p, category: correctedCategory as typeof p.category };
+                }
+            }
+            return p;
         });
     }
 
@@ -235,6 +273,13 @@ export class ProductService {
         }
 
         finalImageUrls = finalImageUrls.slice(0, 10);
+
+        if (input.price !== undefined && input.price > 0 && input.price < 10) {
+            throw badRequest(
+                `Price of GHS ${input.price}/MT is too low. Prices must be per metric tonne (MT). ` +
+                `If your price is per kg, multiply by 1,000 before submitting.`
+            );
+        }
 
         const product = await prisma.product.update({
             where: { id },
